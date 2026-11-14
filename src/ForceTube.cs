@@ -36,22 +36,16 @@ namespace DereliktVR
         [DllImport(Library, EntryPoint = "KickChannel")]
         static extern void KickChannel(byte power, ForceTubeChannel channel);
 
-        // These return a pointer to text the DLL keeps owning. Declared as string, .NET frees
-        // the returned pointer after copying it (CoTaskMemFree), which corrupts the DLL's
-        // memory and crashed the game; ProTube's sample only got away with it under Mono.
-        // Read the text and leave the memory alone.
-        [DllImport(Library, EntryPoint = "ListConnectedForceTube")]
-        static extern IntPtr ListConnectedForceTube();
-
-        [DllImport(Library, EntryPoint = "ListChannels")]
-        static extern IntPtr ListChannels();
+        // ListConnectedForceTube / ListChannels are deliberately not used: in this setup
+        // ListConnectedForceTube raises an access violation inside the DLL, which takes the
+        // game down from within the shot patch.
 
         [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern IntPtr LoadLibraryW(string path);
 
         static bool _ready;
         static bool _failed;
-        static bool _loggedDevices;
+        static bool _loggedKick;
         static readonly Stopwatch Clock = Stopwatch.StartNew();
         static double _lastKickMs = double.NegativeInfinity;
 
@@ -101,8 +95,6 @@ namespace DereliktVR
 
             try
             {
-                LogDevicesOnce();
-
                 double now = Clock.Elapsed.TotalMilliseconds;
                 double interval = now - _lastKickMs;
                 if (interval < MinimumIntervalMs)
@@ -116,6 +108,11 @@ namespace DereliktVR
 
                 KickChannel((byte)power, Plugin.ForceTubeChannelSetting.Value);
                 _lastKickMs = now;
+                if (!_loggedKick)
+                {
+                    _loggedKick = true;
+                    Plugin.Logger.LogInfo("ForceTube kick sent: power " + power + " on " + Plugin.ForceTubeChannelSetting.Value + ".");
+                }
             }
             catch (Exception ex)
             {
@@ -124,28 +121,5 @@ namespace DereliktVR
             }
         }
 
-        static string ReadText(IntPtr text)
-        {
-            string value = text != IntPtr.Zero ? Marshal.PtrToStringAnsi(text) : null;
-            return string.IsNullOrEmpty(value) ? "(none)" : value;
-        }
-
-        // The devices connect on the API's own thread some time after InitRifle, so report
-        // them at the first shot, when they have had time to appear.
-        static void LogDevicesOnce()
-        {
-            if (_loggedDevices)
-                return;
-            _loggedDevices = true;
-            try
-            {
-                Plugin.Logger.LogInfo("ForceTube connected: " + ReadText(ListConnectedForceTube()));
-                Plugin.Logger.LogInfo("ForceTube channels: " + ReadText(ListChannels()));
-            }
-            catch (Exception ex)
-            {
-                Plugin.Logger.LogInfo("ForceTube device list unavailable: " + ex.Message);
-            }
-        }
     }
 }
