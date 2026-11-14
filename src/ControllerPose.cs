@@ -470,6 +470,9 @@ namespace DereliktVR
         // did not (empty, still cycling), so it is the signal for a fire haptic.
         static void AfterShot(float __result)
         {
+            // Guns only: a wrench swing is not a recoil event for the ForceTube.
+            if (__result > 0f && Driving())
+                ForceTube.Shot();
             FireHaptic(__result);
         }
 

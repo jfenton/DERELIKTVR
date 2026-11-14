@@ -32,6 +32,9 @@ namespace DereliktVR
         internal static ConfigEntry<float> WeaponScale;
         internal static ConfigEntry<bool> ShowGrabZones;
         internal static ConfigEntry<float> TriggerHaptics;
+        internal static ConfigEntry<bool> ForceTubeEnabled;
+        internal static ConfigEntry<int> ForceTubeKickPower;
+        internal static ConfigEntry<ForceTubeChannel> ForceTubeChannelSetting;
         internal static ConfigEntry<bool> VirtualScreen;
         internal static ConfigEntry<float> ScreenDistance;
         internal static ConfigEntry<float> ScreenWidth;
@@ -98,6 +101,9 @@ namespace DereliktVR
             ShowGrabZones = Config.Bind("Controllers", "ShowGrabZones", false, "Draw the off-hand grab zones on the gun (green: magazine reach, yellow: two-hand cone, cyan: shotgun pump, magenta: shotgun loading port, orange: hip pouch, white: where the mod measures your off hand), for tuning.");
             WeaponScale = Config.Bind("Controllers", "WeaponScale", 1.3f, "Size of the held weapons, scaled about the grip. 1 is the game's own size.");
             TriggerHaptics = Config.Bind("Controllers", "TriggerHaptics", 0.8f, "Controller vibration strength in the gun hand when a shot fires, 0 to 1. 0 turns it off.");
+            ForceTubeEnabled = Config.Bind("ForceTube", "Enabled", true, "ProTubeVR ForceTube / ProBolter recoil on every shot. Needs ForceTubeVR_API_x64.dll beside the plugin and the ForceTube paired over Bluetooth.");
+            ForceTubeKickPower = Config.Bind("ForceTube", "KickPower", 105, "Recoil kick power 0-255. 105 is ProTube's M16A4 value (71 ms solenoid pulse). Fast automatic fire scales it down so no shot is lost.");
+            ForceTubeChannelSetting = Config.Bind("ForceTube", "Channel", ForceTubeChannel.rifleBolt, "ForceTube channel to kick: rifleBolt, rifleButt, rifle (both), pistol1, pistol2, other, vest or all.");
             VirtualScreen = Config.Bind("Screen", "Enabled", true, "Show menus, inventory, pause, cinematics and loading on a floating screen in the headset.");
             ScreenDistance = Config.Bind("Screen", "Distance", 2.5f, "Distance from the head to the floating screen, in meters.");
             ScreenWidth = Config.Bind("Screen", "Width", 3f, "Width of the floating screen, in meters.");
@@ -277,6 +283,7 @@ namespace DereliktVR
         void Start()
         {
             StereoRig.Start();
+            ForceTube.Start();
             StartCoroutine(EndOfFrame().WrapToIl2Cpp());
             if (Plugin.Enabled.Value)
                 Plugin.StartOpenXr();
