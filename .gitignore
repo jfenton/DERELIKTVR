@@ -10,3 +10,6 @@ obj/
 
 # Large third-party archive; see vendor/README.md for where to get it.
 vendor/*.zip
+
+# ProTube's ForceTube API has no licence for redistribution; kept locally only.
+native/ForceTubeVR_API_x64.dll
