@@ -36,13 +36,15 @@ namespace DereliktVR
         [DllImport(Library, EntryPoint = "KickChannel")]
         static extern void KickChannel(byte power, ForceTubeChannel channel);
 
+        // These return a pointer to text the DLL keeps owning. Declared as string, .NET frees
+        // the returned pointer after copying it (CoTaskMemFree), which corrupts the DLL's
+        // memory and crashed the game; ProTube's sample only got away with it under Mono.
+        // Read the text and leave the memory alone.
         [DllImport(Library, EntryPoint = "ListConnectedForceTube")]
-        [return: MarshalAs(UnmanagedType.LPStr)]
-        static extern string ListConnectedForceTube();
+        static extern IntPtr ListConnectedForceTube();
 
         [DllImport(Library, EntryPoint = "ListChannels")]
-        [return: MarshalAs(UnmanagedType.LPStr)]
-        static extern string ListChannels();
+        static extern IntPtr ListChannels();
 
         [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern IntPtr LoadLibraryW(string path);
@@ -122,6 +124,12 @@ namespace DereliktVR
             }
         }
 
+        static string ReadText(IntPtr text)
+        {
+            string value = text != IntPtr.Zero ? Marshal.PtrToStringAnsi(text) : null;
+            return string.IsNullOrEmpty(value) ? "(none)" : value;
+        }
+
         // The devices connect on the API's own thread some time after InitRifle, so report
         // them at the first shot, when they have had time to appear.
         static void LogDevicesOnce()
@@ -131,8 +139,8 @@ namespace DereliktVR
             _loggedDevices = true;
             try
             {
-                Plugin.Logger.LogInfo("ForceTube connected: " + (ListConnectedForceTube() ?? "(none)"));
-                Plugin.Logger.LogInfo("ForceTube channels: " + (ListChannels() ?? "(none)"));
+                Plugin.Logger.LogInfo("ForceTube connected: " + ReadText(ListConnectedForceTube()));
+                Plugin.Logger.LogInfo("ForceTube channels: " + ReadText(ListChannels()));
             }
             catch (Exception ex)
             {
