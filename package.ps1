@@ -40,6 +40,7 @@ Copy-Item (Join-Path $root 'build\plugins\DereliktVR.dll') $plugin
 Copy-Item (Join-Path $root 'native\openxr_loader.dll') $plugin
 Copy-Item (Join-Path $root 'build\patchers\DereliktVR.InteropFix.dll') $patcher
 Copy-Item (Join-Path $root 'release\THIRD-PARTY-NOTICES.txt') $plugin
+Copy-Item (Join-Path $root 'LICENSE') (Join-Path $plugin 'LICENSE.txt')
 Get-ChildItem (Join-Path $root 'release\licenses') -File -ErrorAction SilentlyContinue | Copy-Item -Destination $plugin
 Copy-Item (Join-Path $root 'release\README.txt') (Join-Path $stage 'DereliktVR-README.txt')
 

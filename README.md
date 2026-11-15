@@ -247,6 +247,8 @@ package anything generated per machine (interop, cache, config, logs) or any gam
 
 ## Licence
 
+DERELIKT VR is released under the [MIT License](LICENSE).
+
 Third-party components bundled in the release are listed in
 `release/THIRD-PARTY-NOTICES.txt`: BepInEx and its components (LGPL-2.1, LGPL-3.0, MIT,
 Apache-2.0) and the Khronos OpenXR loader (Apache-2.0).
