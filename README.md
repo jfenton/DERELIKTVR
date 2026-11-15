@@ -46,9 +46,9 @@ game's files.
 - Interacting (buttons, pickups, terminals, doors) uses the same reticle: whatever the
   barrel points at, or with no gun drawn, whatever your right hand points at, marked by a
   dot. The game's interact crosshair appears on things you can use.
-- Holster and draw: let go of the grip with your hand at your side to holster (the gun is
-  hidden and cannot fire); grip at your side to draw. Uses each weapon's own holster and
-  raise sounds.
+- Holster and draw: let go of the grip with your hand at your side to holster (the gun
+  hangs on your hip and cannot fire); grip at your side to draw. Uses each weapon's own
+  holster and raise sounds.
 - Controller haptics on firing (stronger for heavier guns, and on the steadying hand when
   two-handed) and for the game's own haptic events.
 - The flashlight shines from the left hand and the left trigger switches it on and off.
@@ -156,6 +156,7 @@ that file while the game is closed. Every entry is documented in the file; the u
 | Controllers | GunOffsetZ | 0 | Gun forward/back in the hand, metres |
 | Controllers | FireHaptics | 0.8 | Vibration when firing; 0 turns it off |
 | Controllers | HolsterDrop | 0.5 | How far below your head (m) counts as "at your side" |
+| Controllers | HolsterOnHip | true | Holstered gun hangs on your hip; false hides it |
 | Controllers | WeaponSmoothing | 0.03 | Gun tracking smoothing time constant (s); 0 is off |
 | Controllers | FlashlightInHand | true | Flashlight in the left hand; false keeps it on the head |
 | Locomotion | SnapTurnDegrees | 0 | e.g. 30 for snap turning; 0 is smooth turning |

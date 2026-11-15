@@ -223,6 +223,7 @@ namespace DereliktVR
             Float("Gun smoothing", Plugin.WeaponSmoothing, 0.01f, 0f, 0.2f, "0.00", " s");
             Float("Fire haptics", Plugin.FireHaptics, 0.1f, 0f, 1f, "0.0");
             Float("Holster height", Plugin.HolsterDrop, 0.05f, 0.2f, 1f, "0.00", " m");
+            Toggle("Show holstered gun on hip", Plugin.HolsterOnHip);
             Toggle("Left-handed", Plugin.SwapHands);
             Toggle("Flashlight in hand", Plugin.FlashlightInHand);
             Section("Movement");

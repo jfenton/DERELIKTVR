@@ -272,6 +272,7 @@ namespace DereliktVR
                     Place();
                 UpdateReticle(driving);
                 UpdateHolsterVisibility();
+                SuppressSwitchFlash();
             }
             catch (Exception ex)
             {
@@ -718,6 +719,12 @@ namespace DereliktVR
             // it forward about the grip so the gun lines up with the hand. Positive X in Unity
             // tips the muzzle down.
             Quaternion rotation = gripRotation * Quaternion.Euler(Plugin.GunPitch.Value, 0f, 0f);
+            if (_holstered && Plugin.HolsterOnHip.Value && TryHipPose(swap, out Vector3 hipPosition, out Quaternion hipRotation))
+            {
+                gripPosition = hipPosition;
+                rotation = hipRotation;
+            }
+
             object weapon = CurrentWeapon();
             string weaponName = weapon != null ? Il2.ClassName(weapon) : null;
 
@@ -979,7 +986,7 @@ namespace DereliktVR
         // switch back on only the renderers this hid.
         static void UpdateHolsterVisibility()
         {
-            bool hide = _holstered && Driving();
+            bool hide = _holstered && !Plugin.HolsterOnHip.Value && Driving();
             if (!hide)
             {
                 if (_hiddenRenderers.Count == 0)
@@ -1033,6 +1040,55 @@ namespace DereliktVR
             _barrelLocal = local.normalized;
             Plugin.Log.LogInfo("Two-hand barrel line for " + Il2.ClassName(weapon) + ": " + _barrelLocal.x.ToString("0.000") + ", " + _barrelLocal.z.ToString("0.000") + ".");
             return _barrelLocal;
+        }
+
+        // The holster: on the gun-hand side of the waist, below the head and turned with it,
+        // muzzle down and grip back. Built in tracking space so it follows you around the room.
+        const float HipSide = 0.2f;
+        const float HipBelowHead = 0.65f;
+        const float HipForward = 0.05f;
+
+        static bool TryHipPose(bool leftHanded, out Vector3 position, out Quaternion rotation)
+        {
+            position = Vector3.zero;
+            rotation = Quaternion.identity;
+            if (!OpenXr.OpenXrRuntime.TryGetRawPose(out Quaternion head, out Vector3 headPosition))
+                return false;
+            Vector3 forward = head * Vector3.forward;
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 1e-4f)
+                forward = Vector3.forward;
+            Quaternion yaw = Quaternion.LookRotation(forward.normalized, Vector3.up);
+            Vector3 local = new Vector3(leftHanded ? -HipSide : HipSide, -HipBelowHead, HipForward);
+            return Map(headPosition + yaw * local, yaw * Quaternion.Euler(80f, 0f, 0f), null, out position, out rotation);
+        }
+
+        // Switching weapons starts the incoming gun's muzzle-flash particles as it is switched
+        // on. On a monitor that happens off screen during the raise animation; in the hand it
+        // shows as a flash without a shot. Clear them for a moment after each switch.
+        const float SwitchFlashWindow = 0.4f;
+        static IntPtr _flashWeapon;
+        static float _switchedAt = -10f;
+
+        static void SuppressSwitchFlash()
+        {
+            object weapon = CurrentWeapon();
+            if (!(weapon is Component gun))
+                return;
+            if (gun.Pointer != _flashWeapon)
+            {
+                _flashWeapon = gun.Pointer;
+                _switchedAt = Time.unscaledTime;
+            }
+
+            if (Time.unscaledTime - _switchedAt > SwitchFlashWindow)
+                return;
+            var particles = gun.GetComponentsInChildren<ParticleSystem>(true);
+            for (int i = 0; i < particles.Length; i++)
+            {
+                if (particles[i] != null && particles[i].isPlaying)
+                    particles[i].Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            }
         }
 
         static bool IsOneHandOnly(string name)

@@ -50,6 +50,7 @@ namespace DereliktVR
         internal static ConfigEntry<float> IpdScale;
         internal static ConfigEntry<bool> DevEnabled;
         internal static ConfigEntry<bool> FlashlightInHand;
+        internal static ConfigEntry<bool> HolsterOnHip;
 
         internal static Harmony HarmonyInstance;
         static bool _started;
@@ -87,6 +88,7 @@ namespace DereliktVR
             IpdScale = Config.Bind("Graphics", "IpdScale", 1f, "Multiplies the distance between the rendered eyes. 1 uses your headset's IPD; above 1 makes the world feel smaller, below 1 larger. In game, ; lowers and ' raises it in steps of 0.05.");
             DevEnabled = Config.Bind("Developer", "Enabled", false, "Developer tools: F10 opens the game's level select. Leave off for normal play.");
             FlashlightInHand = Config.Bind("Controllers", "FlashlightInHand", true, "The flashlight shines from the off-hand controller and its trigger switches it on and off. false keeps it on the head.");
+            HolsterOnHip = Config.Bind("Controllers", "HolsterOnHip", true, "A holstered gun hangs on your hip (gun-hand side), where you grab it to draw. false hides it instead.");
             HudFlip = Config.Bind("HUD", "FlipVertical", false, "Flip the HUD upside down, if it appears inverted.");
             ReticleScale = Config.Bind("HUD", "ReticleScale", 1f, "Size of the in-world crosshair. 1 is about the size it has on the monitor.");
 
