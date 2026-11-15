@@ -24,6 +24,23 @@ namespace DereliktVR
         static Component _cheats;
         static Component _menu;
         static bool _loggedForced;
+        static GameObject _panel;
+
+        // True while the developer cheats panel is showing.
+        public static bool PanelOpen
+        {
+            get
+            {
+                try
+                {
+                    return Plugin.DevEnabled.Value && _panel != null && _panel.activeInHierarchy;
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
+            }
+        }
 
         public static void Apply(Harmony harmony)
         {
@@ -152,6 +169,7 @@ namespace DereliktVR
             }
 
             GameObject panel = _cheatUiField?.GetValue(_cheats) as GameObject;
+            _panel = panel;
             bool open = panel == null || !panel.activeSelf;
             if (open)
             {

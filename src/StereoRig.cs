@@ -367,7 +367,7 @@ namespace DereliktVR
 
         static void OnEndCamera(ScriptableRenderContext context, Camera camera)
         {
-            if (camera != null && camera == _playerCamera && VrHud.Active)
+            if (camera != null && VrHud.Active && camera == LastFlatCamera())
                 RenderHud(context, camera);
             if (camera == null || !_eyes.Contains(camera.GetInstanceID()) || camera != LastEyeCamera())
                 return;
@@ -498,8 +498,13 @@ namespace DereliktVR
 
                 _screenNative = shown.GetNativeTexturePtr();
                 end.IssuePluginEvent(_renderEventPtr, ScreenEventId);
+                // Drawing the overlay UI here counts as the frame's UI pass, so Unity then skips
+                // it on the monitor; draw it to the camera's own target (the window) as well.
+                end.SetRenderTarget(BuiltinRenderTextureType.CameraTarget);
+                end.SetViewport(new Rect(0f, 0f, Screen.width, Screen.height));
                 context.ExecuteCommandBuffer(end);
                 end.Release();
+                context.DrawUIOverlay(camera);
                 context.Submit();
                 if (!_loggedHud)
                 {
@@ -882,6 +887,17 @@ namespace DereliktVR
             if (controller == null || _cameraField == null)
                 return;
             _playerCamera = _cameraField.GetValue(controller) as Camera;
+        }
+
+        // The last flat (window) game camera this frame: the weapon camera draws over the
+        // player camera, so the UI must come after it.
+        static Camera LastFlatCamera()
+        {
+            Camera last = _playerCamera;
+            if (_weaponCamera != null && _weaponCamera.isActiveAndEnabled && _weaponCamera.targetTexture == null
+                && (last == null || _weaponCamera.depth >= last.depth))
+                last = _weaponCamera;
+            return last;
         }
 
         static void EnsureWeaponCamera()

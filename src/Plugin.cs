@@ -207,7 +207,10 @@ namespace DereliktVR
 
                 OpenXr.OpenXrRuntime.LatchFrame();
 
-                bool screen = Plugin.VirtualScreen.Value && OpenXr.OpenXrRuntime.IsRunning && !HeadPosePatch.InGameplayNow();
+                // The developer cheats panel is a flat menu: show it on the floating screen,
+                // where the laser can click it.
+                bool screen = Plugin.VirtualScreen.Value && OpenXr.OpenXrRuntime.IsRunning
+                    && (!HeadPosePatch.InGameplayNow() || DevTools.PanelOpen);
                 StereoRig.ScreenMode = screen;
                 OpenXr.OpenXrRuntime.SetScreenMode(screen);
 
