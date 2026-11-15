@@ -28,11 +28,24 @@ namespace DereliktVR.OpenXr
             public PointerHit Right;
         }
 
-        const float BeamWidth = 0.002f;
+        // Pixellated beam: a checker of two yellows in square "pixels" of a fixed world size,
+        // two pixels wide. The texture holds the longest beam; each frame the quad shows only
+        // the length it needs, from the hand end, so the pixels never stretch.
+        const float BeamPixel = 0.003f;
+        const int BeamPixelsAcross = 2;
+        const float BeamWidth = BeamPixel * BeamPixelsAcross;
         const float BeamMissLength = 1.5f;
-        const uint BeamTextureSize = 16;
-        // Yellow. Clear values are linear; the sRGB view encodes them.
-        static readonly float[] BeamColor = { 1f, 0.8f, 0f, 1f };
+        const int BeamTexelsPerPixel = 6;
+        const float BeamMaxLength = 8f;
+        const uint BeamTextureWidth = BeamPixelsAcross * BeamTexelsPerPixel;
+        static readonly uint BeamTextureHeight = (uint)(Mathf.CeilToInt(BeamMaxLength / BeamPixel) * BeamTexelsPerPixel);
+        // sRGB-encoded bytes (the swapchain is sRGB): bright and darker yellow.
+        static readonly byte[] BeamLight = { 255, 214, 0, 255 };
+        static readonly byte[] BeamDark = { 196, 140, 0, 255 };
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        delegate void UpdateSubresourceDelegate(IntPtr self, IntPtr resource, uint subresource, IntPtr box, IntPtr data, uint rowPitch, uint depthPitch);
+        const int UpdateSubresourceSlot = 48;
 
         static volatile PointerHits _pointerHits = new PointerHits();
         static Eye _beamEye;
@@ -143,11 +156,11 @@ namespace DereliktVR.OpenXr
             if (_beamFailed)
                 return false;
 
-            var eye = new Eye { Width = BeamTextureSize, Height = BeamTextureSize };
+            var eye = new Eye { Width = BeamTextureWidth, Height = BeamTextureHeight };
             var createInfo = new OpenXrBindings.XrSwapchainCreateInfo
             {
                 Type = OpenXrBindings.XrStructureType.SwapchainCreateInfo,
-                UsageFlags = OpenXrBindings.XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT,
+                UsageFlags = OpenXrBindings.XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | OpenXrBindings.XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT,
                 Format = _appliedFormat != 0 ? _appliedFormat : OpenXrBindings.DXGI_FORMAT_R8G8B8A8_UNORM,
                 SampleCount = 1,
                 Width = eye.Width,
@@ -180,20 +193,27 @@ namespace DereliktVR.OpenXr
             for (int image = 0; image < eye.Images.Length; image++)
                 eye.RenderTargets[image] = CreateView(device, eye.Images[image].Texture, (int)createInfo.Format);
 
-            // Cycle through every image once so whichever one is current holds the colour.
-            ClearRenderTargetViewDelegate clear = Vtable<ClearRenderTargetViewDelegate>(context, ClearRenderTargetViewSlot);
-            for (int pass = 0; pass < eye.Images.Length; pass++)
+            // Cycle through every image once so whichever one is current holds the pattern.
+            IntPtr pattern = BeamPattern(out uint rowPitch);
+            try
             {
-                var acquire = new OpenXrBindings.XrSwapchainImageAcquireInfo { Type = OpenXrBindings.XrStructureType.SwapchainImageAcquireInfo };
-                uint index;
-                if (OpenXrBindings.xrAcquireSwapchainImage(eye.Swapchain, ref acquire, out index) != OpenXrBindings.XR_SUCCESS)
-                    break;
-                var wait = new OpenXrBindings.XrSwapchainImageWaitInfo { Type = OpenXrBindings.XrStructureType.SwapchainImageWaitInfo, Timeout = 100000000L };
-                if (OpenXrBindings.xrWaitSwapchainImage(eye.Swapchain, ref wait) == OpenXrBindings.XR_SUCCESS
-                    && index < eye.RenderTargets.Length && eye.RenderTargets[index] != IntPtr.Zero)
-                    clear(context, eye.RenderTargets[index], BeamColor);
-                var release = new OpenXrBindings.XrSwapchainImageReleaseInfo { Type = OpenXrBindings.XrStructureType.SwapchainImageReleaseInfo };
-                OpenXrBindings.xrReleaseSwapchainImage(eye.Swapchain, ref release);
+                UpdateSubresourceDelegate upload = Vtable<UpdateSubresourceDelegate>(context, UpdateSubresourceSlot);
+                for (int pass = 0; pass < eye.Images.Length; pass++)
+                {
+                    var acquire = new OpenXrBindings.XrSwapchainImageAcquireInfo { Type = OpenXrBindings.XrStructureType.SwapchainImageAcquireInfo };
+                    uint index;
+                    if (OpenXrBindings.xrAcquireSwapchainImage(eye.Swapchain, ref acquire, out index) != OpenXrBindings.XR_SUCCESS)
+                        break;
+                    var wait = new OpenXrBindings.XrSwapchainImageWaitInfo { Type = OpenXrBindings.XrStructureType.SwapchainImageWaitInfo, Timeout = 100000000L };
+                    if (OpenXrBindings.xrWaitSwapchainImage(eye.Swapchain, ref wait) == OpenXrBindings.XR_SUCCESS && index < eye.Images.Length)
+                        upload(context, eye.Images[index].Texture, 0, IntPtr.Zero, pattern, rowPitch, 0);
+                    var release = new OpenXrBindings.XrSwapchainImageReleaseInfo { Type = OpenXrBindings.XrStructureType.SwapchainImageReleaseInfo };
+                    OpenXrBindings.xrReleaseSwapchainImage(eye.Swapchain, ref release);
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(pattern);
             }
 
             Vtable<FlushDelegate>(context, 111)(context);
@@ -201,6 +221,30 @@ namespace DereliktVR.OpenXr
             _beamFailed = false;
             _log("Laser pointer beam swapchain created.");
             return true;
+        }
+
+        // Checker of square pixels, BeamTexelsPerPixel texels each, row by row.
+        static IntPtr BeamPattern(out uint rowPitch)
+        {
+            int width = (int)BeamTextureWidth;
+            int height = (int)BeamTextureHeight;
+            rowPitch = (uint)(width * 4);
+            var row = new byte[width * 4];
+            IntPtr data = Marshal.AllocHGlobal(width * height * 4);
+            for (int y = 0; y < height; y++)
+            {
+                int pixelY = y / BeamTexelsPerPixel;
+                for (int x = 0; x < width; x++)
+                {
+                    int pixelX = x / BeamTexelsPerPixel;
+                    byte[] colour = ((pixelX + pixelY) & 1) == 0 ? BeamLight : BeamDark;
+                    Buffer.BlockCopy(colour, 0, row, x * 4, 4);
+                }
+
+                Marshal.Copy(row, 0, data + y * width * 4, row.Length);
+            }
+
+            return data;
         }
 
         static void DestroyBeam()
@@ -232,17 +276,25 @@ namespace DereliktVR.OpenXr
                     SubImage = new OpenXrBindings.XrSwapchainSubImage
                     {
                         Swapchain = _beamEye.Swapchain,
-                        ImageRect = new OpenXrBindings.XrRect2Di
-                        {
-                            Offset = new OpenXrBindings.XrOffset2Di(),
-                            Extent = new OpenXrBindings.XrExtent2Di { Width = (int)_beamEye.Width, Height = (int)_beamEye.Height }
-                        },
+                        ImageRect = BeamRect(_beamLengths[i]),
                         ImageArrayIndex = 0
                     },
                     Pose = _beamPoses[i],
                     Size = new OpenXrBindings.XrExtent2Df { Width = BeamWidth, Height = _beamLengths[i] }
                 });
             }
+        }
+
+        // The bottom of the texture is the hand end (quad +Y runs towards the target).
+        static OpenXrBindings.XrRect2Di BeamRect(float length)
+        {
+            int height = (int)_beamEye.Height;
+            int shown = Mathf.Clamp(Mathf.RoundToInt(length / BeamPixel) * BeamTexelsPerPixel, BeamTexelsPerPixel, height);
+            return new OpenXrBindings.XrRect2Di
+            {
+                Offset = new OpenXrBindings.XrOffset2Di { X = 0, Y = height - shown },
+                Extent = new OpenXrBindings.XrExtent2Di { Width = (int)_beamEye.Width, Height = shown }
+            };
         }
 
         static Vector3 ToVector(OpenXrBindings.XrVector3f v)
