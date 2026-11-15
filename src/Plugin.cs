@@ -210,13 +210,16 @@ namespace DereliktVR
 
                 OpenXr.OpenXrRuntime.LatchFrame();
 
-                bool screen = Plugin.VirtualScreen.Value && OpenXr.OpenXrRuntime.IsRunning && !HeadPosePatch.InGameplayNow();
+                // The VR options menu is a flat menu: show it on the floating screen.
+                bool screen = Plugin.VirtualScreen.Value && OpenXr.OpenXrRuntime.IsRunning
+                    && (!HeadPosePatch.InGameplayNow() || VrOptions.IsOpen);
                 StereoRig.ScreenMode = screen;
                 OpenXr.OpenXrRuntime.SetScreenMode(screen);
 
                 StereoRig.Tick();
                 OpenXr.OpenXrControllers.SetThresholds(Plugin.TriggerPress.Value, Plugin.TriggerRelease.Value);
                 MenuPointer.Tick();
+                VrOptions.Tick();
                 VrHud.Tick();
                 DevTools.Tick();
                 if (Input.GetKeyDown(KeyCode.F8))

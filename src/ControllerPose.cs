@@ -533,8 +533,16 @@ namespace DereliktVR
             OpenXr.ControllerHand dominant = swap ? left : right;
             OpenXr.ControllerHand off = swap ? right : left;
             OpenXr.OpenXrControllers.ConsumeEdges();
-            if (_player == null || !HeadPosePatch.AllowsTracking(_player))
+            if (_player == null || !HeadPosePatch.AllowsTracking(_player) || VrOptions.IsOpen)
+            {
+                if (_firing)
+                {
+                    Call(_fireOff, "OnFireOff");
+                    _firing = false;
+                }
+
                 return;
+            }
 
             // The gun-hand grip only matters at your side: let go there to holster, grab
             // there to draw. Elsewhere the gun stays in the hand without holding the grip.
@@ -725,7 +733,12 @@ namespace DereliktVR
                 bool grab = distance <= TwoHandGrabDistance && Vector3.Angle(direction, rotation * Vector3.forward) <= TwoHandGrabAngle;
                 if (distance > 0.05f && (grab || (_twoHanded && distance <= TwoHandHoldDistance)))
                 {
-                    rotation = Quaternion.LookRotation(direction, rotation * Vector3.up);
+                    // Turn the gun so its own barrel line, not the grip's forward axis, runs
+                    // to the off hand. On guns whose barrel sits to one side of the grip, the
+                    // forward axis put the off hand beside the gun, on whatever stuck out.
+                    Quaternion aimed = Quaternion.LookRotation(direction, rotation * Vector3.up);
+                    Vector3 barrel = BarrelLocal(weapon, root);
+                    rotation = aimed * Quaternion.Inverse(Quaternion.FromToRotation(Vector3.forward, barrel));
                     twoHanded = true;
                 }
             }
@@ -994,6 +1007,32 @@ namespace DereliktVR
                     _hiddenRenderers.Add(renderer);
                 }
             }
+        }
+
+        static IntPtr _barrelWeapon;
+        static Vector3 _barrelLocal = Vector3.forward;
+
+        // Direction from the grip to the muzzle in the gun root's frame, flattened to the
+        // barrel's horizontal line (both hands hold below the barrel at a similar height).
+        // Measured once per weapon from the placed gun.
+        static Vector3 BarrelLocal(object weapon, Transform root)
+        {
+            if (!(weapon is Component gun) || root == null)
+                return Vector3.forward;
+            IntPtr pointer = gun.Pointer;
+            if (pointer == _barrelWeapon)
+                return _barrelLocal;
+            Transform muzzle = Muzzle(weapon);
+            if (muzzle == null)
+                return Vector3.forward;
+            Vector3 local = Quaternion.Inverse(root.rotation) * (muzzle.position - gun.transform.position);
+            local.y = 0f;
+            if (local.z < 0.05f)
+                return Vector3.forward;
+            _barrelWeapon = pointer;
+            _barrelLocal = local.normalized;
+            Plugin.Log.LogInfo("Two-hand barrel line for " + Il2.ClassName(weapon) + ": " + _barrelLocal.x.ToString("0.000") + ", " + _barrelLocal.z.ToString("0.000") + ".");
+            return _barrelLocal;
         }
 
         static bool IsOneHandOnly(string name)

@@ -29,6 +29,7 @@ namespace DereliktVR.OpenXr
         public bool CrouchHeld;
         public bool JumpHeld;
         public bool SprintHeld;
+        public bool OptionsHeld;
     }
 
     // Action set on the same OpenXR session as head tracking. Polling stays on the
@@ -84,6 +85,7 @@ namespace DereliktVR.OpenXr
         static ulong _crouch;
         static ulong _jump;
         static ulong _sprint;
+        static ulong _options;
         static ulong _stick;
         static ulong _grip;
         static ulong _aim;
@@ -153,6 +155,8 @@ namespace DereliktVR.OpenXr
                 if (!MakeAction("jump", "Jump", OpenXrBindings.XrActionType.BooleanInput, out _jump))
                     return;
                 if (!MakeAction("sprint", "Sprint", OpenXrBindings.XrActionType.BooleanInput, out _sprint))
+                    return;
+                if (!MakeAction("options", "VR Options", OpenXrBindings.XrActionType.BooleanInput, out _options))
                     return;
                 if (!MakeAction("stick", "Stick", OpenXrBindings.XrActionType.Vector2fInput, out _stick))
                     return;
@@ -346,7 +350,7 @@ namespace DereliktVR.OpenXr
 
             _trigger = _triggerClick = _squeeze = _squeezeClick = 0;
             _reload = _weapon = _stick = _grip = _aim = _haptic = 0;
-            _use = _crouch = _jump = _sprint = 0;
+            _use = _crouch = _jump = _sprint = _options = 0;
             if (_subactionPaths != IntPtr.Zero)
             {
                 Marshal.FreeHGlobal(_subactionPaths);
@@ -439,6 +443,8 @@ namespace DereliktVR.OpenXr
             hand.JumpHeld = ReadBool(session, _jump, handPath, out jumpActive) && jumpActive;
             bool sprintActive;
             hand.SprintHeld = ReadBool(session, _sprint, handPath, out sprintActive) && sprintActive;
+            bool optionsActive;
+            hand.OptionsHeld = ReadBool(session, _options, handPath, out optionsActive) && optionsActive;
 
             bool stickActive;
             OpenXrBindings.XrVector2f stick = ReadStick(session, handPath, out stickActive);
@@ -646,6 +652,7 @@ namespace DereliktVR.OpenXr
             list.Add(Pair(_reload, "/user/hand/left/input/x/click"));
             list.Add(Pair(_weapon, "/user/hand/left/input/y/click"));
             list.Add(Pair(_sprint, "/user/hand/left/input/thumbstick/click"));
+            list.Add(Pair(_options, "/user/hand/left/input/menu/click"));
             HandFloats(list, "right");
             list.Add(Pair(_use, "/user/hand/right/input/a/click"));
             list.Add(Pair(_jump, "/user/hand/right/input/b/click"));

@@ -45,6 +45,7 @@ A ......................... Use / interact / advance dialogue
 B ......................... Jump
 Y ......................... Next weapon
 X ......................... Reload
+Left menu button .......... VR options menu
 
 Menus and floating screen:
   Point a controller at the screen and pull the trigger to click there (it also presses
@@ -54,6 +55,7 @@ Menus and floating screen:
   B goes back.
 
 Keyboard:
+  F7 ....... Open / close the VR options menu
   F8 ....... Recenter the view (and move the floating screen in front of you). Your
              headset's own recenter (hold the Meta / system button) works too.
   [  ] ..... Lower / raise your in-game head height
@@ -67,7 +69,9 @@ Keyboard:
 
 SETTINGS
 --------
-After the first launch, settings are in:
+Most settings can be changed in game from the VR options menu (F7 or the left
+controller's menu button): eye height, IPD, gun position, turning, HUD size and more.
+It pauses the game while open. All settings are also in this file after the first launch:
   BepInEx\config\derelikt.vr.cfg
 Edit it while the game is closed. Useful entries:
   [Controllers] SwapHands ..... true for left-handed play

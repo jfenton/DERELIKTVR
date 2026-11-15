@@ -58,6 +58,10 @@ game's files.
   and jump. F9 swaps to moving with the right stick.
 
 **Interface**
+- A VR options menu (F7 or the left controller's menu button) with every setting below:
+  eye height, IPD, gun pitch and offset, smoothing, haptics, holster height, turning, HUD
+  and reticle size, menu screen size, render resolution and more. It pauses the game and
+  saves as you change things.
 - The HUD (health, ammo, prompts) is drawn at full resolution into its own head-locked
   layer, so small text stays sharp. It hides during the game's screen fades.
 - Menus, inventory, pause, loading screens and cutscenes show on a floating screen. Either
@@ -107,6 +111,7 @@ equivalents.
 | Right stick up / down | Next / previous weapon |
 | Right stick click | Crouch |
 | A | Use / interact / advance dialogue |
+| Left menu button | VR options menu |
 | B | Jump |
 | X | Reload |
 | Y | Next weapon |
@@ -121,6 +126,7 @@ B goes back.
 
 | Key | Action |
 |---|---|
+| F7 | Open / close the VR options menu |
 | F8 | Recenter the view and move the floating screen in front of you |
 | `[` / `]` | Lower / raise your in-game eye height |
 | `{` / `}` | Lower / raise the game's render resolution (PSX look), in steps of 50 |
@@ -136,8 +142,9 @@ the game's level select (from the main menu or in game). It is off by default.
 
 ## Settings
 
-After the first launch, settings are in `BepInEx\config\derelikt.vr.cfg`. Edit it
-while the game is closed. Every entry is documented in the file; the useful ones:
+Most settings can be changed in game from the VR options menu (F7 or the left menu
+button). All of them are in `BepInEx\config\derelikt.vr.cfg` after the first launch; edit
+that file while the game is closed. Every entry is documented in the file; the useful ones:
 
 | Section | Entry | Default | What it does |
 |---|---|---|---|

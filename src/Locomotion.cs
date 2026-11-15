@@ -61,7 +61,7 @@ namespace DereliktVR
         {
             try
             {
-                if (!Plugin.Enabled.Value || !OpenXr.OpenXrControllers.IsAttached
+                if (!Plugin.Enabled.Value || VrOptions.IsOpen || !OpenXr.OpenXrControllers.IsAttached
                     || !OpenXr.OpenXrControllers.TryRead(out OpenXr.ControllerHand left, out OpenXr.ControllerHand right))
                 {
                     StopInjecting(__instance);
