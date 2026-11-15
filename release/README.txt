@@ -2,8 +2,9 @@ DERELIKT VR
 ===========
 
 An unofficial VR mod for DERELIKT (Steam release). Full 6DoF head tracking in stereo 3D,
-motion-controller aiming with one or two hands, a holster at your side and thumbstick
-movement. The HUD floats in front of you and the crosshair sits where your gun points;
+motion-controller aiming with one or two hands, controller haptics when you fire (a
+heavier kick for heavier guns, felt in both hands when you hold the gun two-handed), a
+holster at your side and thumbstick movement. The HUD floats in front of you and the crosshair sits where your gun points;
 with no gun drawn a dot shows where your hand points. You use things (buttons, pickups,
 terminals) by pointing the crosshair or dot at them and pressing A.
 Menus, inventory, pause screens and cutscenes appear on a large floating screen.

@@ -2,8 +2,8 @@
 
 An unofficial PC VR mod for [DERELIKT](https://store.steampowered.com/app/3810510/) (the
 full Steam release, Windows). It adds full 6DoF stereo head tracking, motion-controller
-aiming with one or two hands, a holster at your side, thumbstick locomotion, a HUD and an
-in-world crosshair. Menus, inventory, pause screens and cutscenes appear on a large
+aiming with one or two hands, haptic feedback when you fire, a holster at your side,
+thumbstick locomotion, a HUD and an in-world crosshair. Menus, inventory, pause screens and cutscenes appear on a large
 floating screen you can point at with a laser.
 
 It is a [BepInEx 6](https://github.com/BepInEx/BepInEx) plugin that talks to the headset
