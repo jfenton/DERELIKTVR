@@ -238,7 +238,6 @@ namespace DereliktVR
             Section("Screen and graphics");
             Float("Menu screen size", Plugin.ScreenWidth, 0.25f, 1f, 8f, "0.00", " m");
             Float("Menu screen distance", Plugin.ScreenDistance, 0.25f, 1f, 8f, "0.00", " m");
-            Toggle("Laser pointer", Plugin.LaserPointer);
             Rows.Add(new Row
             {
                 Label = "PSX render height",
