@@ -41,7 +41,11 @@ game's files.
   right hand towards your left. Works with every gun except the wrench, the artifact and
   remote charges.
 - Shots follow the gun barrel, for both hitscan and projectile weapons, and the game's
-  crosshair is placed in the world where the barrel points.
+  crosshair is placed in the world where the barrel points. The game's own screen-centre
+  crosshair is removed.
+- Interacting (buttons, pickups, terminals, doors) uses the same reticle: whatever the
+  barrel points at, or with no gun drawn, whatever your right hand points at, marked by a
+  dot. The game's interact crosshair appears on things you can use.
 - Holster and draw: let go of the grip with your hand at your side to holster (the gun is
   hidden and cannot fire); grip at your side to draw. Uses each weapon's own holster and
   raise sounds.
@@ -127,6 +131,9 @@ B goes back.
 
 Keys that change a setting save it immediately.
 
+**Developer option:** with `[Developer] Enabled = true` in the settings file, F10 opens
+the game's level select (from the main menu or in game). It is off by default.
+
 ## Settings
 
 After the first launch, settings are in `BepInEx\config\derelikt.vr.cfg`. Edit it
@@ -153,6 +160,7 @@ while the game is closed. Every entry is documented in the file; the useful ones
 | Screen | MenuTrigger | Enter | `Click` makes the trigger only ever click |
 | Graphics | RasterizationHeight | 0 | PSX render height; 0 keeps the game's own |
 | Graphics | IpdScale | 1 | Stereo separation; 1 is your headset's IPD |
+| Developer | Enabled | false | F10 opens the game's level select |
 
 ## How it integrates
 

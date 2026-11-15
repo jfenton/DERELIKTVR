@@ -179,6 +179,10 @@ namespace DereliktVR
                         TryPatch(harmony, received, nameof(HapticPrefix), null);
                 }
 
+                MethodInfo playerUpdate = AccessTools.Method(_playerType, "Update");
+                if (playerUpdate != null)
+                    TryPatch(harmony, playerUpdate, nameof(InteractionPrefix), nameof(InteractionPostfix));
+
                 MethodInfo late = AccessTools.Method(_playerType, "LateUpdate");
                 if (late != null)
                     TryPatch(harmony, late, null, nameof(AfterHead));
@@ -998,20 +1002,87 @@ namespace DereliktVR
         }
 
         // The in-world reticle sits where the barrel points, from the muzzle.
+        // The reticle ray: down the barrel with a gun drawn, otherwise along the gun hand's
+        // pointing ray (a dot). The same ray decides what you are looking at for interaction.
         static void UpdateReticle(bool driving)
         {
-            object weapon = driving && !_holstered && _gunFrame >= Time.frameCount - 1 ? CurrentWeapon() : null;
-            string name = weapon != null ? Il2.ClassName(weapon) : null;
-            if (name == null || name == "WeaponWrench")
+            _rayValid = false;
+            if (!driving)
             {
-                VrHud.SetReticle(false, Vector3.zero, Vector3.forward, null);
+                VrHud.SetReticle(false, Vector3.zero, Vector3.forward, null, false);
                 return;
             }
 
-            Transform muzzle = Muzzle(weapon);
-            Vector3 origin = muzzle != null ? muzzle.position : _gunPosition;
+            object weapon = !_holstered && _gunFrame >= Time.frameCount - 1 ? CurrentWeapon() : null;
+            string name = weapon != null ? Il2.ClassName(weapon) : null;
+            bool gun = name != null && name != "WeaponWrench";
+            if (gun)
+            {
+                Transform muzzle = Muzzle(weapon);
+                _rayOrigin = muzzle != null ? muzzle.position : _gunPosition;
+                _rayDirection = _gunRotation * Vector3.forward;
+                _rayValid = true;
+            }
+            else if (OpenXr.OpenXrControllers.TryRead(out OpenXr.ControllerHand left, out OpenXr.ControllerHand right))
+            {
+                OpenXr.ControllerHand dominant = Plugin.SwapHands.Value ? left : right;
+                if (dominant.AimValid && Map(dominant.AimPosition, dominant.AimRotation, null, out Vector3 position, out Quaternion rotation))
+                {
+                    _rayOrigin = position;
+                    _rayDirection = rotation * Vector3.forward;
+                    _rayValid = true;
+                }
+            }
+
+            if (_rayValid)
+                _rayFrame = Time.frameCount;
             Component body = _characterField != null && _player != null ? _characterField.GetValue(_player) as Component : null;
-            VrHud.SetReticle(true, origin, _gunRotation * Vector3.forward, body);
+            VrHud.SetReticle(_rayValid, _rayOrigin, _rayDirection, body, !gun);
+        }
+
+        static bool _rayValid;
+        static int _rayFrame = -1;
+        static Vector3 _rayOrigin;
+        static Vector3 _rayDirection = Vector3.forward;
+        static MemberRef _fpsCameraField;
+
+        sealed class SavedCamera
+        {
+            public Transform Camera;
+            public Vector3 Position;
+            public Quaternion Rotation;
+        }
+
+        // PlayerController.Update decides what you are looking at (interactables, pickups,
+        // buttons) from the head camera. For just that call the camera looks along the
+        // reticle ray, then it is put back, so the rest of the game still sees the head.
+        static void InteractionPrefix(object __instance, ref SavedCamera __state)
+        {
+            try
+            {
+                if (!Plugin.Enabled.Value || _rayFrame < Time.frameCount - 2 || !HeadPosePatch.AllowsTracking(__instance))
+                    return;
+                if (_fpsCameraField == null)
+                    _fpsCameraField = Il2.Field(__instance.GetType(), "playerFpsCamera");
+                Camera camera = _fpsCameraField?.GetValue(__instance) as Camera;
+                if (camera == null)
+                    return;
+                Transform transform = camera.transform;
+                __state = new SavedCamera { Camera = transform, Position = transform.localPosition, Rotation = transform.localRotation };
+                transform.SetPositionAndRotation(_rayOrigin, Quaternion.LookRotation(_rayDirection, Vector3.up));
+            }
+            catch (Exception ex)
+            {
+                Warn("Interaction ray failed: " + ex.Message);
+            }
+        }
+
+        static void InteractionPostfix(SavedCamera __state)
+        {
+            if (__state == null || __state.Camera == null)
+                return;
+            __state.Camera.localPosition = __state.Position;
+            __state.Camera.localRotation = __state.Rotation;
         }
 
         static bool IsTwoHanded(string name)

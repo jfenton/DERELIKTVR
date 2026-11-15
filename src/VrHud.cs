@@ -27,6 +27,7 @@ namespace DereliktVR
         static Type _hudType;
         static MemberRef _hudRootField;
         static MemberRef _currentCrossHairField;
+        static MemberRef _interactCrossHairField;
         static Type _crossHairType;
         static bool _resolved;
         static Component _hud;
@@ -125,7 +126,9 @@ namespace DereliktVR
                 _active = vr && Plugin.HudInHeadset.Value && canvas != null && FadeAlpha() < 0.03f;
                 OpenXr.OpenXrRuntime.SetHud(_active, Plugin.HudDistance.Value, Plugin.HudWidth.Value);
 
-                if (!vr || canvas == null || !Plugin.Reticle.Value)
+                // The game's crosshair sits at the screen centre, which means nothing in a
+                // headset: it is always hidden in VR gameplay, reticle or not.
+                if (!vr || canvas == null)
                 {
                     RestoreScreenCrossHairs();
                     ShowReticle(false);
@@ -158,8 +161,10 @@ namespace DereliktVR
             _head = head;
         }
 
-        // From the weapon code each frame, after the gun is placed.
-        public static void SetReticle(bool visible, Vector3 origin, Vector3 direction, Component body)
+        // From the weapon code each frame, after the gun is placed. dot: no gun in hand, so a
+        // plain dot marks where the hand points, unless the game is showing its interact
+        // crosshair (something usable is targeted), which is shown instead.
+        public static void SetReticle(bool visible, Vector3 origin, Vector3 direction, Component body, bool dot)
         {
             try
             {
@@ -170,19 +175,30 @@ namespace DereliktVR
                 }
 
                 // Follow the game's crosshair: the current weapon's shape, and hidden when the
-                // game hides it (interaction prompts, cutscenes, the HUD turned off).
+                // game hides it (cutscenes, the HUD turned off).
                 Component source = CurrentCrossHair();
-                if (source == null || !source.gameObject.activeInHierarchy)
+                bool sourceShown = source != null && source.gameObject.activeInHierarchy;
+                bool interact = sourceShown && IsInteractCrossHair(source);
+                bool showDot = dot && !interact;
+                if (!showDot && !sourceShown)
                 {
                     ShowReticle(false);
                     return;
                 }
 
-                if (!EnsureReticle(source))
+                EnsureRoot();
+                if (showDot)
+                    EnsureDot();
+                else if (!EnsureReticle(source))
                 {
                     ShowReticle(false);
                     return;
                 }
+
+                if (_reticleClone != null)
+                    _reticleClone.SetActive(!showDot);
+                if (_dot != null)
+                    _dot.SetActive(showDot);
 
                 direction = direction.normalized;
                 float hitDistance = ReticleMissDistance;
@@ -224,15 +240,39 @@ namespace DereliktVR
 
         // Scale, not active state: the game keeps switching crosshairs on and off, and the
         // reticle copies that.
+        // Rescanned every second: the game creates and swaps crosshairs as weapons are picked
+        // up, and a scan done only once missed those, leaving a reticle at the screen centre.
+        static float _nextCrossHairScan;
+
         static void HideScreenCrossHairs(Canvas canvas)
         {
-            if (_crossHairType == null || _hiddenCrossHairs.Count > 0)
+            if (_crossHairType == null)
                 return;
-            Component[] found = canvas.GetComponentsInChildren(Il2.TypeOf(_crossHairType), true);
+            for (int i = 0; i < _hiddenCrossHairs.Count; i++)
+            {
+                Transform hidden = _hiddenCrossHairs[i].Key;
+                if (hidden != null && hidden.localScale != Vector3.zero)
+                    hidden.localScale = Vector3.zero;
+            }
+
+            if (Time.unscaledTime < _nextCrossHairScan)
+                return;
+            _nextCrossHairScan = Time.unscaledTime + 1f;
+            var found = UnityEngine.Object.FindObjectsByType(Il2.TypeOf(_crossHairType), FindObjectsInactive.Include, FindObjectsSortMode.None);
             for (int i = 0; i < found.Length; i++)
             {
-                Transform transform = found[i].transform;
-                _hiddenCrossHairs.Add(new KeyValuePair<Transform, Vector3>(transform, transform.localScale));
+                Component component = found[i] != null ? found[i].TryCast<Component>() : null;
+                if (component == null)
+                    continue;
+                Transform transform = component.transform;
+                if (_reticleRoot != null && transform.IsChildOf(_reticleRoot.transform))
+                    continue;
+                bool known = false;
+                for (int j = 0; j < _hiddenCrossHairs.Count && !known; j++)
+                    known = _hiddenCrossHairs[j].Key == transform;
+                if (known)
+                    continue;
+                _hiddenCrossHairs.Add(new KeyValuePair<Transform, Vector3>(transform, transform.localScale == Vector3.zero ? Vector3.one : transform.localScale));
                 transform.localScale = Vector3.zero;
             }
         }
@@ -247,9 +287,55 @@ namespace DereliktVR
             }
 
             _hiddenCrossHairs.Clear();
+            _nextCrossHairScan = 0f;
         }
 
-        static bool EnsureReticle(Component source)
+        static GameObject _dot;
+
+        // A small soft white dot, made once.
+        static void EnsureDot()
+        {
+            if (_dot != null)
+                return;
+            const int size = 32;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "DereliktVR Dot",
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            float radius = size * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float distance = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(radius, radius));
+                    float alpha = Mathf.Clamp01(radius - 1f - distance);
+                    texture.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
+                }
+            }
+
+            texture.Apply();
+            UnityEngine.Object.DontDestroyOnLoad(texture);
+            _dot = new GameObject("Dot");
+            _dot.layer = ReticleLayer;
+            _dot.transform.SetParent(_reticleRoot.transform, false);
+            var image = _dot.AddComponent<UnityEngine.UI.Image>();
+            image.sprite = Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f));
+            image.color = new Color(1f, 1f, 1f, 0.85f);
+            image.raycastTarget = false;
+            image.rectTransform.sizeDelta = new Vector2(8f, 8f);
+        }
+
+        static bool IsInteractCrossHair(Component source)
+        {
+            if (_interactCrossHairField == null || _hud == null)
+                return false;
+            Component interact = _interactCrossHairField.GetValue(Il2.As(_hud, _hudType)) as Component;
+            return interact != null && ((Il2CppObjectBase)interact).Pointer == ((Il2CppObjectBase)source).Pointer;
+        }
+
+        static void EnsureRoot()
         {
             if (_reticleRoot == null)
             {
@@ -265,6 +351,10 @@ namespace DereliktVR
             }
 
             _reticleRoot.layer = ReticleLayer;
+        }
+
+        static bool EnsureReticle(Component source)
+        {
 
             IntPtr pointer = ((Il2CppObjectBase)source).Pointer;
             if (_reticleClone != null && pointer == _reticleSource)
@@ -329,6 +419,7 @@ namespace DereliktVR
                 {
                     _hudRootField = Il2.Field(_hudType, "hudRoot");
                     _currentCrossHairField = Il2.Field(_hudType, "_currentCrossHair");
+                    _interactCrossHairField = Il2.Field(_hudType, "interactCrossHair");
                 }
 
                 if (_hudType == null || _hudRootField == null)
