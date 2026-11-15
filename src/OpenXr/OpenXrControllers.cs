@@ -27,6 +27,8 @@ namespace DereliktVR.OpenXr
         public Vector2 Stick;
         public bool UseHeld;
         public bool CrouchHeld;
+        public bool JumpHeld;
+        public bool SprintHeld;
     }
 
     // Action set on the same OpenXR session as head tracking. Polling stays on the
@@ -80,6 +82,8 @@ namespace DereliktVR.OpenXr
         static ulong _weapon;
         static ulong _use;
         static ulong _crouch;
+        static ulong _jump;
+        static ulong _sprint;
         static ulong _stick;
         static ulong _grip;
         static ulong _aim;
@@ -145,6 +149,10 @@ namespace DereliktVR.OpenXr
                 if (!MakeAction("use", "Use", OpenXrBindings.XrActionType.BooleanInput, out _use))
                     return;
                 if (!MakeAction("crouch", "Crouch", OpenXrBindings.XrActionType.BooleanInput, out _crouch))
+                    return;
+                if (!MakeAction("jump", "Jump", OpenXrBindings.XrActionType.BooleanInput, out _jump))
+                    return;
+                if (!MakeAction("sprint", "Sprint", OpenXrBindings.XrActionType.BooleanInput, out _sprint))
                     return;
                 if (!MakeAction("stick", "Stick", OpenXrBindings.XrActionType.Vector2fInput, out _stick))
                     return;
@@ -338,7 +346,7 @@ namespace DereliktVR.OpenXr
 
             _trigger = _triggerClick = _squeeze = _squeezeClick = 0;
             _reload = _weapon = _stick = _grip = _aim = _haptic = 0;
-            _use = _crouch = 0;
+            _use = _crouch = _jump = _sprint = 0;
             if (_subactionPaths != IntPtr.Zero)
             {
                 Marshal.FreeHGlobal(_subactionPaths);
@@ -427,6 +435,10 @@ namespace DereliktVR.OpenXr
             hand.UseHeld = ReadBool(session, _use, handPath, out useActive) && useActive;
             bool crouchActive;
             hand.CrouchHeld = ReadBool(session, _crouch, handPath, out crouchActive) && crouchActive;
+            bool jumpActive;
+            hand.JumpHeld = ReadBool(session, _jump, handPath, out jumpActive) && jumpActive;
+            bool sprintActive;
+            hand.SprintHeld = ReadBool(session, _sprint, handPath, out sprintActive) && sprintActive;
 
             bool stickActive;
             OpenXrBindings.XrVector2f stick = ReadStick(session, handPath, out stickActive);
@@ -633,9 +645,10 @@ namespace DereliktVR.OpenXr
             HandFloats(list, "left");
             list.Add(Pair(_reload, "/user/hand/left/input/x/click"));
             list.Add(Pair(_weapon, "/user/hand/left/input/y/click"));
+            list.Add(Pair(_sprint, "/user/hand/left/input/thumbstick/click"));
             HandFloats(list, "right");
-            list.Add(Pair(_use, "/user/hand/right/input/a/click"));
-            list.Add(Pair(_weapon, "/user/hand/right/input/b/click"));
+            list.Add(Pair(_jump, "/user/hand/right/input/a/click"));
+            list.Add(Pair(_use, "/user/hand/right/input/b/click"));
             list.Add(Pair(_crouch, "/user/hand/right/input/thumbstick/click"));
             return list;
         }
@@ -646,11 +659,12 @@ namespace DereliktVR.OpenXr
             foreach (string hand in new[] { "left", "right" })
             {
                 HandFloats(list, hand);
-                list.Add(Pair(hand == "right" ? _use : _reload, "/user/hand/" + hand + "/input/a/click"));
-                list.Add(Pair(_weapon, "/user/hand/" + hand + "/input/b/click"));
+                list.Add(Pair(hand == "right" ? _jump : _reload, "/user/hand/" + hand + "/input/a/click"));
+                list.Add(Pair(hand == "right" ? _use : _weapon, "/user/hand/" + hand + "/input/b/click"));
             }
 
             list.Add(Pair(_crouch, "/user/hand/right/input/thumbstick/click"));
+            list.Add(Pair(_sprint, "/user/hand/left/input/thumbstick/click"));
 
             return list;
         }
@@ -675,9 +689,9 @@ namespace DereliktVR.OpenXr
                 list.Add(Pair(_trigger, root + "/input/trigger/value"));
                 list.Add(Pair(_squeezeClick, root + "/input/squeeze/click"));
                 list.Add(Pair(_stick, root + "/input/thumbstick"));
-                list.Add(Pair(hand == "right" ? _crouch : _reload, root + "/input/thumbstick/click"));
-                list.Add(Pair(_reload, root + "/input/menu/click"));
-                list.Add(Pair(_weapon, root + "/input/trackpad/click"));
+                list.Add(Pair(hand == "right" ? _crouch : _sprint, root + "/input/thumbstick/click"));
+                list.Add(Pair(hand == "right" ? _use : _reload, root + "/input/menu/click"));
+                list.Add(Pair(hand == "right" ? _jump : _weapon, root + "/input/trackpad/click"));
                 list.Add(Pair(_grip, root + "/input/grip/pose"));
                 list.Add(Pair(_aim, root + "/input/aim/pose"));
                 list.Add(Pair(_haptic, root + "/output/haptic"));

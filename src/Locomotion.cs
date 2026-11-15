@@ -20,8 +20,14 @@ namespace DereliktVR
         static MethodInfo _onAction;
         static MethodInfo _onActionOff;
         static MethodInfo _onCrouch;
+        static MethodInfo _onJump;
+        static MethodInfo _onSprintOn;
+        static MethodInfo _onSprintOff;
         static bool _useHeld;
         static bool _crouchHeld;
+        static bool _jumpHeld;
+        static bool _sprintClickHeld;
+        static bool _sprinting;
         static Type _playerType;
         static MemberRef _characterField;
         static Component _player;
@@ -74,6 +80,7 @@ namespace DereliktVR
                 Move(__instance, move.Stick);
                 Turn(turn.Stick.x);
                 Buttons(__instance, left.UseHeld || right.UseHeld, left.CrouchHeld || right.CrouchHeld);
+                JumpAndSprint(__instance, left.JumpHeld || right.JumpHeld, left.SprintHeld || right.SprintHeld, move.Stick);
             }
             catch (Exception ex)
             {
@@ -127,6 +134,30 @@ namespace DereliktVR
 
             _useHeld = use;
             _crouchHeld = crouch;
+        }
+
+        // Jump is a press. Sprint latches on a stick click, like a gamepad: it stays on while
+        // the movement stick is pushed and ends when the stick returns to centre, or on a
+        // second click.
+        static void JumpAndSprint(object input, bool jump, bool sprintClick, Vector2 moveStick)
+        {
+            object receiver = _receiverField != null ? _receiverField.GetValue(input) : null;
+            if (jump && !_jumpHeld)
+                Invoke(receiver, ref _onJump, "OnJump");
+            _jumpHeld = jump;
+
+            bool sprint = _sprinting;
+            if (sprintClick && !_sprintClickHeld)
+                sprint = !_sprinting;
+            if (moveStick.magnitude < Deadzone)
+                sprint = false;
+            _sprintClickHeld = sprintClick;
+
+            if (sprint && !_sprinting)
+                Invoke(receiver, ref _onSprintOn, "OnSprintOn");
+            else if (!sprint && _sprinting)
+                Invoke(receiver, ref _onSprintOff, "OnSprintOff");
+            _sprinting = sprint;
         }
 
         // Looked up on the receiver interface so explicit implementations are found too.

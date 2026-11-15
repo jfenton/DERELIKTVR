@@ -12,8 +12,23 @@ namespace DereliktVR
             "WeaponAssaultRifle",
             "WeaponAlienRiffle",
             "WeaponShotgun",
-            "WeaponGrenadeLauncher"
+            "WeaponGrenadeLauncher",
+            "WeaponLightningRifle"
         };
+
+        // Held in one hand only; every other gun can be steadied with the off hand.
+        static readonly string[] OneHandOnly =
+        {
+            "WeaponWrench",
+            "WeaponAlienArtifact",
+            "WeaponRemoteCharges"
+        };
+
+        // The off hand must start within this cone (degrees) of the barrel and this distance
+        // of the gun hand to take hold; once holding, it may drift a little further.
+        const float TwoHandGrabAngle = 50f;
+        const float TwoHandGrabDistance = 0.75f;
+        const float TwoHandHoldDistance = 0.95f;
 
         static bool _resolved;
         static bool _loggedPlace;
@@ -51,6 +66,24 @@ namespace DereliktVR
         static bool _savedMount;
         static Transform _aimProxy;
 
+        // Holster, two-handed hold and the smoothed controller poses.
+        static bool _holstered;
+        static bool _holsterArmed;
+        static bool _twoHanded;
+        static bool _aimSent;
+        static bool _firing;
+        static IntPtr _playerPointer;
+        static int _smoothFrame = -1;
+        static readonly bool[] _smoothValid = new bool[2];
+        static readonly Vector3[] _smoothPosition = new Vector3[2];
+        static readonly Quaternion[] _smoothRotation = new Quaternion[2];
+        static int _gunFrame = -1;
+        static Vector3 _gunPosition;
+        static Quaternion _gunRotation = Quaternion.identity;
+
+        // True while the gun is holstered: the weapon eye cameras draw nothing.
+        public static bool Holstered => _holstered;
+
         sealed class SavedOrigin
         {
             public Transform Origin;
@@ -87,6 +120,15 @@ namespace DereliktVR
                 MethodInfo aim = AccessTools.Method(weapon, "SetAimDirection");
                 if (aim != null)
                     TryPatch(harmony, aim, nameof(AimDirectionPrefix), null);
+
+                // Hitscan guns (pistol, rifle, shotgun, lightning) find their target with a ray
+                // the game builds from the head camera; give them the barrel's ray instead.
+                Type range = Il2.FindType("Weapons.RangeWeapon");
+                MethodInfo aimingPoint = range != null ? AccessTools.Method(range, "GetAimingPoint") : null;
+                if (aimingPoint != null)
+                    TryPatch(harmony, aimingPoint, nameof(AimingRayPrefix), null);
+                else
+                    Plugin.Log.LogWarning("RangeWeapon.GetAimingPoint was not found. Hitscan guns will shoot where you look.");
 
                 if (projectile != null)
                 {
@@ -218,8 +260,11 @@ namespace DereliktVR
             try
             {
                 _player = __instance;
-                if (Driving())
+                bool driving = Driving();
+                if (driving)
                     Place();
+                UpdateReticle(driving);
+                UpdateHolsterVisibility();
             }
             catch (Exception ex)
             {
@@ -309,6 +354,28 @@ namespace DereliktVR
             }
         }
 
+        static bool _loggedAimingRay;
+
+        static void AimingRayPrefix(object __instance, ref Ray ray)
+        {
+            try
+            {
+                if (!Driving() || !TryDominantAim(out Vector3 position, out Quaternion rotation))
+                    return;
+                Transform muzzle = Muzzle(__instance);
+                ray = new Ray(muzzle != null ? muzzle.position : position, rotation * Vector3.forward);
+                if (!_loggedAimingRay)
+                {
+                    _loggedAimingRay = true;
+                    Plugin.Log.LogInfo("Hitscan shots follow the gun barrel.");
+                }
+            }
+            catch (Exception ex)
+            {
+                Warn("Controller hitscan aim failed: " + ex.Message);
+            }
+        }
+
         static void ProjectilePrefix(object __instance)
         {
             try
@@ -322,6 +389,9 @@ namespace DereliktVR
                     return;
                 }
 
+                Transform muzzle = Muzzle(__instance);
+                if (muzzle != null)
+                    position = muzzle.position;
                 Transform proxy = AimProxy();
                 proxy.SetPositionAndRotation(position, rotation);
                 _cameraTransformField.SetValue(__instance, proxy);
@@ -381,12 +451,13 @@ namespace DereliktVR
                 int gunHand = swap ? 0 : 1;
                 OpenXr.OpenXrControllers.Pulse(gunHand, duration, amplitude);
 
-                // A two-handed gun kicks the steadying hand too.
-                object weapon = CurrentWeapon();
-                if (weapon != null && IsTwoHanded(Il2.ClassName(weapon))
-                    && OpenXr.OpenXrControllers.TryRead(out OpenXr.ControllerHand left, out OpenXr.ControllerHand right)
-                    && (swap ? right : left).SqueezeHeld)
-                    OpenXr.OpenXrControllers.Pulse(1 - gunHand, duration, amplitude * 0.6f);
+                // A gun held in two hands kicks the steadying hand too, harder for rifles.
+                if (_twoHanded)
+                {
+                    object weapon = CurrentWeapon();
+                    float share = weapon != null && IsTwoHanded(Il2.ClassName(weapon)) ? 0.6f : 0.35f;
+                    OpenXr.OpenXrControllers.Pulse(1 - gunHand, duration, amplitude * share);
+                }
             }
             catch (Exception ex)
             {
@@ -458,22 +529,107 @@ namespace DereliktVR
             if (_player == null || !HeadPosePatch.AllowsTracking(_player))
                 return;
 
-            if (dominant.FirePressed)
-                Call(_fireOn, "OnFireOn");
-            if (dominant.FireReleased)
+            // The gun-hand grip only matters at your side: let go there to holster, grab
+            // there to draw. Elsewhere the gun stays in the hand without holding the grip.
+            // After a draw the hand has to come up out of the hip zone before letting go there
+            // holsters again; otherwise releasing the grip while still raising the gun put it
+            // straight back.
+            bool atHip = AtHip(dominant);
+            if (!atHip)
+                _holsterArmed = true;
+            if (!_holstered && _holsterArmed && dominant.AimReleased && atHip)
+                Holster(swap ? 0 : 1);
+            else if (_holstered && dominant.AimPressed && atHip)
+                Draw(swap ? 0 : 1);
+
+            if (!_holstered)
+            {
+                if (dominant.FirePressed)
+                {
+                    Call(_fireOn, "OnFireOn");
+                    _firing = true;
+                }
+
+                if (dominant.ReloadPressed || off.ReloadPressed)
+                    Call(_reload, "OnReload");
+            }
+
+            // The game's aim-down-sights is never triggered: its tweens move the gun mount and
+            // camera, which fought the tracked gun. Two hands steady the gun physically.
+
+            if (dominant.FireReleased && _firing)
+            {
                 Call(_fireOff, "OnFireOff");
-            if (dominant.AimPressed)
-                Call(_aimOn, "OnAimOn");
-            if (dominant.AimReleased)
-                Call(_aimOff, "OnAimOff");
-            if (dominant.ReloadPressed || off.ReloadPressed)
-                Call(_reload, "OnReload");
+                _firing = false;
+            }
             // Only the turning stick flicks weapons: the movement stick's vertical axis is walking.
             OpenXr.ControllerHand turning = Plugin.RightStickMove.Value ? off : dominant;
             if (dominant.WeaponPressed || turning.StickNext)
                 Call(_next, "OnNextWeapon");
             if (off.WeaponPressed || turning.StickPrevious)
                 Call(_previous, "OnPreviousWeapon");
+        }
+
+        // The controller is well below the headset: hanging at your side or on your hip.
+        static bool AtHip(OpenXr.ControllerHand hand)
+        {
+            if (!hand.GripValid || !OpenXr.OpenXrRuntime.TryGetRawPose(out _, out Vector3 head))
+                return false;
+            return head.y - hand.GripPosition.y >= Plugin.HolsterDrop.Value;
+        }
+
+        static void Holster(int hand)
+        {
+            if (_firing)
+            {
+                Call(_fireOff, "OnFireOff");
+                _firing = false;
+            }
+
+            if (_aimSent)
+            {
+                Call(_aimOff, "OnAimOff");
+                _aimSent = false;
+            }
+
+            _holstered = true;
+            _twoHanded = false;
+            PlayWeaponSound("holsterWeaponSound");
+            OpenXr.OpenXrControllers.Pulse(hand, 0.03f, 0.35f);
+            Plugin.Log.LogInfo("Weapon holstered.");
+        }
+
+        static void Draw(int hand)
+        {
+            _holstered = false;
+            _holsterArmed = false;
+            PlayWeaponSound("raiseWeaponSound");
+            OpenXr.OpenXrControllers.Pulse(hand, 0.05f, 0.6f);
+            Plugin.Log.LogInfo("Weapon drawn.");
+        }
+
+        // The current weapon's own holster / raise clip on its own audio source, as the game
+        // plays when switching weapons.
+        static void PlayWeaponSound(string clipField)
+        {
+            try
+            {
+                object weapon = CurrentWeapon();
+                if (weapon == null)
+                    return;
+                AudioClip clip = Il2.Field(weapon.GetType(), clipField)?.GetValue(weapon) as AudioClip;
+                AudioSource source = Il2.Field(weapon.GetType(), "audioSource")?.GetValue(weapon) as AudioSource;
+                if (clip == null)
+                    return;
+                if (source != null && source.isActiveAndEnabled)
+                    source.PlayOneShot(clip);
+                else if (weapon is Component component)
+                    AudioSource.PlayClipAtPoint(clip, component.transform.position);
+            }
+            catch (Exception ex)
+            {
+                Warn("Holster sound failed: " + ex.Message);
+            }
         }
 
         static void Call(MethodInfo method, string name)
@@ -531,9 +687,12 @@ namespace DereliktVR
             if (!dominant.GripValid)
                 return;
 
+            SmoothHands(left, right);
+            int dominantIndex = swap ? 0 : 1;
             Vector3 gripPosition;
             Quaternion gripRotation;
-            if (!Map(dominant.GripPosition, dominant.GripRotation, body, out gripPosition, out gripRotation))
+            if (!_smoothValid[dominantIndex]
+                || !Map(_smoothPosition[dominantIndex], _smoothRotation[dominantIndex], body, out gripPosition, out gripRotation))
                 return;
 
             // The OpenXR grip pose points along the handle, which tilts the barrel up; pitch
@@ -541,21 +700,29 @@ namespace DereliktVR
             // tips the muzzle down.
             Quaternion rotation = gripRotation * Quaternion.Euler(Plugin.GunPitch.Value, 0f, 0f);
             object weapon = CurrentWeapon();
-            if (weapon != null && IsTwoHanded(Il2.ClassName(weapon)))
+            string weaponName = weapon != null ? Il2.ClassName(weapon) : null;
+
+            // Two hands: holding the off-hand grip near the barrel points the gun from the gun
+            // hand towards the off hand, keeping the gun hand's roll.
+            bool twoHanded = false;
+            int offIndex = 1 - dominantIndex;
+            if (!_holstered && weaponName != null && !IsOneHandOnly(weaponName) && off.SqueezeHeld && _smoothValid[offIndex]
+                && Map(_smoothPosition[offIndex], _smoothRotation[offIndex], body, out Vector3 offPosition, out _))
             {
-                Vector3 offPosition;
-                Quaternion offRotation;
-                if (off.SqueezeHeld && off.GripValid && Map(off.GripPosition, off.GripRotation, body, out offPosition, out offRotation))
+                Vector3 direction = offPosition - gripPosition;
+                float distance = direction.magnitude;
+                bool grab = distance <= TwoHandGrabDistance && Vector3.Angle(direction, rotation * Vector3.forward) <= TwoHandGrabAngle;
+                if (distance > 0.05f && (grab || (_twoHanded && distance <= TwoHandHoldDistance)))
                 {
-                    Vector3 direction = offPosition - gripPosition;
-                    if (direction.sqrMagnitude > 0.0004f)
-                        rotation = Quaternion.LookRotation(direction, gripRotation * Vector3.up);
-                }
-                else if (dominant.AimValid && Map(dominant.AimPosition, dominant.AimRotation, body, out _, out Quaternion aimRotation))
-                {
-                    rotation = aimRotation;
+                    rotation = Quaternion.LookRotation(direction, rotation * Vector3.up);
+                    twoHanded = true;
                 }
             }
+
+            _twoHanded = twoHanded;
+            _gunPosition = gripPosition;
+            _gunRotation = rotation;
+            _gunFrame = Time.frameCount;
 
             Transform mount = _mountField != null ? _mountField.GetValue(_weapons) as Transform : null;
             if (!_holding)
@@ -632,8 +799,17 @@ namespace DereliktVR
             _holding = false;
         }
 
+        // Shots follow the gun as drawn (its barrel), so the reticle, the muzzle and what you
+        // see line up, one- or two-handed. Until the gun is placed, the aim pose stands in.
         static bool TryDominantAim(out Vector3 position, out Quaternion rotation)
         {
+            if (_gunFrame >= Time.frameCount - 1)
+            {
+                position = _gunPosition;
+                rotation = _gunRotation;
+                return true;
+            }
+
             position = Vector3.zero;
             rotation = Quaternion.identity;
             Transform body = Body();
@@ -737,6 +913,100 @@ namespace DereliktVR
             return Il2.Actual(_currentWeapon.Invoke(_weapons, null));
         }
 
+        // A light exponential filter on the raw controller poses, in tracking space so turning
+        // and walking never lag. Computed once per frame; Place runs several times a frame.
+        static void SmoothHands(OpenXr.ControllerHand left, OpenXr.ControllerHand right)
+        {
+            if (_smoothFrame == Time.frameCount)
+                return;
+            _smoothFrame = Time.frameCount;
+            float tau = Mathf.Max(0f, Plugin.WeaponSmoothing.Value);
+            float alpha = tau <= 0f ? 1f : 1f - Mathf.Exp(-Time.unscaledDeltaTime / tau);
+            Smooth(0, left, alpha);
+            Smooth(1, right, alpha);
+        }
+
+        static void Smooth(int index, OpenXr.ControllerHand hand, float alpha)
+        {
+            if (!hand.GripValid)
+            {
+                _smoothValid[index] = false;
+                return;
+            }
+
+            if (!_smoothValid[index] || alpha >= 1f || (hand.GripPosition - _smoothPosition[index]).sqrMagnitude > 0.25f)
+            {
+                _smoothPosition[index] = hand.GripPosition;
+                _smoothRotation[index] = hand.GripRotation;
+            }
+            else
+            {
+                _smoothPosition[index] = Vector3.Lerp(_smoothPosition[index], hand.GripPosition, alpha);
+                _smoothRotation[index] = Quaternion.Slerp(_smoothRotation[index], hand.GripRotation, alpha);
+            }
+
+            _smoothValid[index] = true;
+        }
+
+        static readonly System.Collections.Generic.List<Renderer> _hiddenRenderers = new System.Collections.Generic.List<Renderer>();
+
+        // Holstered: switch off every renderer under the weapon root (gun, hands, flashes),
+        // checked each frame so a weapon switched in while holstered stays hidden too. Drawn:
+        // switch back on only the renderers this hid.
+        static void UpdateHolsterVisibility()
+        {
+            bool hide = _holstered && Driving();
+            if (!hide)
+            {
+                if (_hiddenRenderers.Count == 0)
+                    return;
+                for (int i = 0; i < _hiddenRenderers.Count; i++)
+                {
+                    if (_hiddenRenderers[i] != null)
+                        _hiddenRenderers[i].enabled = true;
+                }
+
+                _hiddenRenderers.Clear();
+                return;
+            }
+
+            Transform root = _weapons != null && Resolve() ? _weaponRootField.GetValue(_weapons) as Transform : null;
+            if (root == null)
+                return;
+            var renderers = root.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer renderer = renderers[i];
+                if (renderer != null && renderer.enabled)
+                {
+                    renderer.enabled = false;
+                    _hiddenRenderers.Add(renderer);
+                }
+            }
+        }
+
+        static bool IsOneHandOnly(string name)
+        {
+            return Array.IndexOf(OneHandOnly, name) >= 0;
+        }
+
+        // The in-world reticle sits where the barrel points, from the muzzle.
+        static void UpdateReticle(bool driving)
+        {
+            object weapon = driving && !_holstered && _gunFrame >= Time.frameCount - 1 ? CurrentWeapon() : null;
+            string name = weapon != null ? Il2.ClassName(weapon) : null;
+            if (name == null || name == "WeaponWrench")
+            {
+                VrHud.SetReticle(false, Vector3.zero, Vector3.forward, null);
+                return;
+            }
+
+            Transform muzzle = Muzzle(weapon);
+            Vector3 origin = muzzle != null ? muzzle.position : _gunPosition;
+            Component body = _characterField != null && _player != null ? _characterField.GetValue(_player) as Component : null;
+            VrHud.SetReticle(true, origin, _gunRotation * Vector3.forward, body);
+        }
+
         static bool IsTwoHanded(string name)
         {
             for (int i = 0; i < TwoHanded.Length; i++)
@@ -768,7 +1038,17 @@ namespace DereliktVR
             // Re-wrapped as PlayerController so reflection on its members works.
             Component player = component.GetComponent(Il2.TypeOf(_playerType));
             if (player != null)
+            {
                 _player = Il2.As(player, _playerType);
+                if (player.Pointer != _playerPointer)
+                {
+                    // A new level or a respawn: start with the gun in hand.
+                    _playerPointer = player.Pointer;
+                    _holstered = false;
+                    _aimSent = false;
+                    _firing = false;
+                }
+            }
         }
 
         static bool Resolve()

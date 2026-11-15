@@ -8,8 +8,7 @@ namespace DereliktVR
     // Turns the controller laser hits on the virtual screen into mouse input. The game's
     // menus use the Input System UI module, so a queued Mouse state hovers and clicks them
     // like the real mouse, and InputFeature switches to its keyboard/mouse mode as it would
-    // for a real mouse. The screen capture does not include the OS cursor, so a cursor dot is
-    // drawn with IMGUI before the capture.
+    // for a real mouse. The yellow beam ending on the screen shows where it points.
     enum MenuTriggerAction
     {
         Enter,
@@ -26,7 +25,17 @@ namespace DereliktVR
         static Vector2 _position;
         static Vector2 _lastSent;
         static bool _focusSet;
-        static Texture2D _dot;
+
+        // Trigger state decided when the trigger is pulled and kept until it is released, so a
+        // press never turns into a different key or button halfway through.
+        enum Press
+        {
+            None,
+            Pointing,
+            Keys
+        }
+
+        static Press _press;
 
         public static void Tick()
         {
@@ -36,7 +45,8 @@ namespace DereliktVR
                 || !OpenXr.OpenXrControllers.TryRead(out left, out right))
             {
                 Release();
-                SetEnter(false);
+                SetKeys(false, false);
+                _press = Press.None;
                 _hasCursor = false;
                 _wasHeld[0] = false;
                 _wasHeld[1] = false;
@@ -45,51 +55,85 @@ namespace DereliktVR
 
             bool leftHeld = left.TriggerHeld;
             bool rightHeld = right.TriggerHeld;
+            bool leftPulled = leftHeld && !_wasHeld[0];
+            bool rightPulled = rightHeld && !_wasHeld[1];
 
             // Pulling a trigger makes that hand the pointer; until then it is the dominant hand.
-            if (leftHeld && !_wasHeld[0])
+            if (leftPulled)
                 _activeHand = 0;
-            if (rightHeld && !_wasHeld[1])
+            if (rightPulled)
                 _activeHand = 1;
             if (_activeHand < 0)
                 _activeHand = Plugin.SwapHands.Value ? 0 : 1;
             _wasHeld[0] = leftHeld;
             _wasHeld[1] = rightHeld;
 
-            // Enter mode: either trigger presses Enter and E (loading screens wait for E, the
-            // use key; menus take Enter). It needs no pointing, and pointing
-            // only moves the cursor. Click mode: the pointing hand's trigger is the left button.
-            bool clicks = Plugin.MenuTrigger.Value == MenuTriggerAction.Click;
-            bool held = _activeHand == 0 ? leftHeld : rightHeld;
-            SetEnter(!clicks && (leftHeld || rightHeld));
-
             OpenXr.OpenXrRuntime.PointerHit hit;
-            if (!OpenXr.OpenXrRuntime.TryGetPointerHit(_activeHand, out hit))
+            bool onScreen = OpenXr.OpenXrRuntime.TryGetPointerHit(_activeHand, out hit);
+            if (onScreen)
             {
-                // Off the screen: let go of the button once the trigger is released.
-                if (!held)
-                    Release();
+                _position = new Vector2(hit.U * Screen.width, (1f - hit.V) * Screen.height);
+                _hasCursor = true;
+            }
+            else
+            {
                 _hasCursor = false;
-                return;
             }
 
-            _position = new Vector2(hit.U * Screen.width, (1f - hit.V) * Screen.height);
-            _hasCursor = true;
-            Send(_position, clicks && held);
+            bool held = leftHeld || rightHeld;
+            bool clicksOnly = Plugin.MenuTrigger.Value == MenuTriggerAction.Click;
+            if (!held)
+                _press = Press.None;
+            else if (_press == Press.None && (leftPulled || rightPulled))
+                _press = onScreen || clicksOnly ? Press.Pointing : Press.Keys;
+
+            // Pointing at the screen, the trigger clicks where it points (some screens, like
+            // the memory card choice, only take a click) and also presses E, which loading
+            // screens wait for. Pointing away, it presses Enter and E for the selected item.
+            switch (_press)
+            {
+                case Press.Pointing:
+                    SetKeys(false, !clicksOnly);
+                    Send(_hasCursor ? _position : _lastSent, true);
+                    break;
+                case Press.Keys:
+                    SetKeys(true, true);
+                    if (_hasCursor)
+                        Send(_position, false);
+                    break;
+                default:
+                    SetKeys(false, false);
+                    if (_hasCursor)
+                        Send(_position, false);
+                    else
+                        Release();
+                    break;
+            }
         }
 
         static bool _enterDown;
+        static bool _eDown;
 
-        static void SetEnter(bool down)
+        static void SetKeys(bool enter, bool e)
         {
-            if (down == _enterDown)
+            if (enter == _enterDown && e == _eDown)
                 return;
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null)
                 return;
             AllowBackgroundInput();
-            InputSystem.QueueStateEvent(keyboard, down ? new KeyboardState(Key.Enter, Key.E) : new KeyboardState());
-            _enterDown = down;
+            KeyboardState state;
+            if (enter && e)
+                state = new KeyboardState(Key.Enter, Key.E);
+            else if (enter)
+                state = new KeyboardState(Key.Enter);
+            else if (e)
+                state = new KeyboardState(Key.E);
+            else
+                state = new KeyboardState();
+            InputSystem.QueueStateEvent(keyboard, state);
+            _enterDown = enter;
+            _eDown = e;
         }
 
         static void Send(Vector2 position, bool pressed)
@@ -143,46 +187,6 @@ namespace DereliktVR
             {
                 Plugin.Log.LogWarning("Could not change Input System focus behaviour: " + ex.Message);
             }
-        }
-
-        // Called from the plugin's OnGUI, which draws before the end-of-frame screen capture.
-        public static void DrawCursor()
-        {
-            if (!_hasCursor || Event.current.type != EventType.Repaint)
-                return;
-            if (_dot == null)
-                _dot = MakeDot(32);
-
-            float size = Mathf.Max(12f, Screen.height / 40f);
-            var rect = new Rect(_position.x - size * 0.5f, Screen.height - _position.y - size * 0.5f, size, size);
-            GUI.DrawTexture(rect, _dot);
-        }
-
-        // An amber dot with a darker amber outline, matching the beams.
-        static Texture2D MakeDot(int size)
-        {
-            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
-            {
-                name = "DereliktVR Cursor",
-                hideFlags = HideFlags.HideAndDontSave,
-                filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp
-            };
-            var fill = new Color(1f, 0.75f, 0f, 1f);
-            var outline = new Color(0.6f, 0.35f, 0f, 1f);
-            float radius = size * 0.5f;
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float distance = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(radius, radius));
-                    Color color = distance <= radius - 3f ? fill : distance <= radius - 0.5f ? outline : Color.clear;
-                    texture.SetPixel(x, y, color);
-                }
-            }
-
-            texture.Apply();
-            return texture;
         }
     }
 }

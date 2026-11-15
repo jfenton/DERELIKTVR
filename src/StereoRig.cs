@@ -267,14 +267,18 @@ namespace DereliktVR
                 Transform anchor = _playerCamera != null ? _playerCamera.transform : source.Camera.transform;
                 Matrix4x4 relative = anchor.worldToLocalMatrix * source.Camera.transform.localToWorldMatrix;
                 Matrix4x4 eyeWorld = anchor.localToWorldMatrix
-                    * Matrix4x4.TRS(eye.LocalPosition, eye.LocalRotation, Vector3.one)
+                    * Matrix4x4.TRS(eye.LocalPosition * Plugin.IpdScale.Value, eye.LocalRotation, Vector3.one)
                     * relative;
                 float near = Mathf.Max(0.01f, source.Camera.nearClipPlane);
                 float far = Mathf.Max(near + 0.1f, source.Camera.farClipPlane);
                 Matrix4x4 projection = EyeProjection(eye, near, far);
                 camera.nearClipPlane = near;
                 camera.farClipPlane = far;
-                camera.cullingMask = source.Camera.cullingMask;
+                // The player eyes also draw the in-world reticle's layer.
+                if (source.Camera == _weaponCamera && _weaponCamera != _playerCamera)
+                    camera.cullingMask = source.Camera.cullingMask & ~VrHud.EyeLayerMask;
+                else
+                    camera.cullingMask = source.Camera.cullingMask | VrHud.EyeLayerMask;
                 camera.usePhysicalProperties = false;
                 camera.transform.SetPositionAndRotation(eyeWorld.GetColumn(3), eyeWorld.rotation);
                 camera.worldToCameraMatrix = Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * eyeWorld.inverse;
@@ -363,6 +367,8 @@ namespace DereliktVR
 
         static void OnEndCamera(ScriptableRenderContext context, Camera camera)
         {
+            if (camera != null && camera == _playerCamera && VrHud.Active)
+                RenderHud(context, camera);
             if (camera == null || !_eyes.Contains(camera.GetInstanceID()) || camera != LastEyeCamera())
                 return;
 
@@ -453,6 +459,64 @@ namespace DereliktVR
             GL.IssuePluginEvent(_renderEventPtr, ScreenEventId);
         }
 
+        // ---- HUD layer -------------------------------------------------------------------
+        // The overlay canvases (HUD) drawn again, at full monitor resolution, into a cleared
+        // transparent texture, after the flat game camera that owns them. The texture goes
+        // through the same shared-texture path as the virtual screen (idle during gameplay)
+        // and the OpenXR thread shows it as a head-locked quad layer.
+        static RenderTexture _hudTarget;
+        static RenderTexture _hudFlipped;
+        static bool _loggedHud;
+        static bool _loggedHudFailure;
+
+        static void RenderHud(ScriptableRenderContext context, Camera camera)
+        {
+            try
+            {
+                if (!OpenXr.OpenXrRuntime.IsRunning || Screen.width <= 0 || Screen.height <= 0)
+                    return;
+                _hudTarget = EnsureScreenTarget(_hudTarget, "HUD");
+                _hudFlipped = EnsureScreenTarget(_hudFlipped, "HUD Flipped");
+
+                var begin = new CommandBuffer { name = "DereliktVR HUD" };
+                begin.SetRenderTarget(_hudTarget);
+                begin.SetViewport(new Rect(0f, 0f, _hudTarget.width, _hudTarget.height));
+                begin.ClearRenderTarget(true, true, new Color(0f, 0f, 0f, 0f));
+                context.ExecuteCommandBuffer(begin);
+                begin.Release();
+
+                context.DrawUIOverlay(camera);
+
+                // Rendered textures are bottom-row-first, the swapchain top-row-first.
+                RenderTexture shown = _hudTarget;
+                var end = new CommandBuffer { name = "DereliktVR HUD copy" };
+                if (!Plugin.HudFlip.Value)
+                {
+                    end.Blit(_hudTarget, _hudFlipped, new Vector2(1f, -1f), new Vector2(0f, 1f));
+                    shown = _hudFlipped;
+                }
+
+                _screenNative = shown.GetNativeTexturePtr();
+                end.IssuePluginEvent(_renderEventPtr, ScreenEventId);
+                context.ExecuteCommandBuffer(end);
+                end.Release();
+                context.Submit();
+                if (!_loggedHud)
+                {
+                    _loggedHud = true;
+                    Plugin.Log.LogInfo("HUD rendered for the headset at " + _hudTarget.width + "x" + _hudTarget.height + ".");
+                }
+            }
+            catch (Exception ex)
+            {
+                if (!_loggedHudFailure)
+                {
+                    _loggedHudFailure = true;
+                    Plugin.Log.LogWarning("HUD render failed: " + ex.Message);
+                }
+            }
+        }
+
         static RenderTexture EnsureScreenTarget(RenderTexture current, string name)
         {
             if (current != null && current.width == Screen.width && current.height == Screen.height)
@@ -501,8 +565,13 @@ namespace DereliktVR
             }
         }
 
+        // Set when the game quits: queued render-thread events then do nothing.
+        public static volatile bool Quitting;
+
         static void OnRenderThread(int id)
         {
+            if (Quitting)
+                return;
             if (id == ScreenEventId)
             {
                 try

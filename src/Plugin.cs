@@ -13,7 +13,7 @@ namespace DereliktVR
 {
     // BepInEx 6 IL2CPP entry point. Unlike the Mono build's BaseUnityPlugin this is not a
     // MonoBehaviour, so the per-frame work lives in VrBehaviour, an injected Il2Cpp class.
-    [BepInPlugin("visuwyg.derelikt.vr", "DERELIKT VR", "0.2.0")]
+    [BepInPlugin("visuwyg.derelikt.vr", "DERELIKT VR", "0.3.0")]
     public class Plugin : BasePlugin
     {
         internal static ManualLogSource Logger;
@@ -39,6 +39,15 @@ namespace DereliktVR
         internal static ConfigEntry<bool> LaserPointer;
         internal static ConfigEntry<MenuTriggerAction> MenuTrigger;
         internal static ConfigEntry<int> RasterizationHeight;
+        internal static ConfigEntry<float> HolsterDrop;
+        internal static ConfigEntry<float> WeaponSmoothing;
+        internal static ConfigEntry<bool> HudInHeadset;
+        internal static ConfigEntry<float> HudDistance;
+        internal static ConfigEntry<float> HudWidth;
+        internal static ConfigEntry<bool> Reticle;
+        internal static ConfigEntry<float> ReticleScale;
+        internal static ConfigEntry<bool> HudFlip;
+        internal static ConfigEntry<float> IpdScale;
 
         internal static Harmony HarmonyInstance;
         static bool _started;
@@ -66,7 +75,16 @@ namespace DereliktVR
             RasterizationHeight = Config.Bind("Graphics", "RasterizationHeight", 0, "PSX Camera Volume target rasterization resolution Y (vertical pixels the game renders at before upscaling; width follows the aspect ratio). 0 keeps the game's own value. Range 1-4096. In game, { lowers and } raises it in steps of 50.");
             FlipScreen = Config.Bind("Screen", "FlipVertical", false, "Flip the floating screen upside down, if it appears inverted.");
             LaserPointer = Config.Bind("Screen", "LaserPointer", true, "Controller laser pointers on the floating screen. Point to move the cursor; pulling the other hand's trigger switches hands.");
-            MenuTrigger = Config.Bind("Screen", "MenuTrigger", MenuTriggerAction.Enter, "What the trigger does on the floating screen: Enter presses the Enter key (either hand), Click clicks the mouse where the pointer is (needed for mouse-only menus such as the battery puzzle).");
+            MenuTrigger = Config.Bind("Screen", "MenuTrigger", MenuTriggerAction.Enter, "What the trigger does on the floating screen. Enter: pointing at the screen it clicks there and presses E (loading screens wait for E); pointing away it presses Enter and E. Click: it only ever clicks where the pointer is.");
+            HolsterDrop = Config.Bind("Controllers", "HolsterDrop", 0.5f, "How far below the headset (meters) the gun hand must be to count as at your side. Release the grip there to holster; grip there to draw.");
+            WeaponSmoothing = Config.Bind("Controllers", "WeaponSmoothing", 0.03f, "Smoothing of the held gun's tracking, as a time constant in seconds. 0 turns it off; 0.05 and up feels laggy.");
+            HudInHeadset = Config.Bind("HUD", "Enabled", true, "Show the game's HUD (health, ammo, prompts) on a panel fixed in front of your view during gameplay.");
+            HudDistance = Config.Bind("HUD", "Distance", 1.0f, "Distance of the HUD panel from your eyes, in meters.");
+            HudWidth = Config.Bind("HUD", "Width", 0.9f, "Width of the HUD panel, in meters.");
+            Reticle = Config.Bind("HUD", "Reticle", true, "Show the crosshair in the world where the gun is pointing.");
+            IpdScale = Config.Bind("Graphics", "IpdScale", 1f, "Multiplies the distance between the rendered eyes. 1 uses your headset's IPD; above 1 makes the world feel smaller, below 1 larger. In game, ; lowers and ' raises it in steps of 0.05.");
+            HudFlip = Config.Bind("HUD", "FlipVertical", false, "Flip the HUD upside down, if it appears inverted.");
+            ReticleScale = Config.Bind("HUD", "ReticleScale", 1f, "Size of the in-world crosshair. 1 is about the size it has on the monitor.");
 
             HarmonyInstance = new Harmony("visuwyg.derelikt.vr");
             HeadPosePatch.Apply(HarmonyInstance);
@@ -83,10 +101,29 @@ namespace DereliktVR
 
         public override bool Unload()
         {
-            StereoRig.Stop();
-            OpenXr.OpenXrRuntime.Stop();
+            Shutdown("unload");
             HarmonyInstance?.UnpatchSelf();
             return true;
+        }
+
+        static bool _shutDown;
+
+        internal static void Shutdown(string reason)
+        {
+            if (_shutDown)
+                return;
+            _shutDown = true;
+            try
+            {
+                Logger.LogInfo("Shutting down VR (" + reason + ").");
+                StereoRig.Quitting = true;
+                StereoRig.Stop();
+                OpenXr.OpenXrRuntime.Stop();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning("VR shutdown failed: " + ex.Message);
+            }
         }
 
         internal static void StartOpenXr()
@@ -112,6 +149,15 @@ namespace DereliktVR
             next = Mathf.Clamp(next, -0.5f, 0.5f);
             GunOffsetZ.Value = next;
             Logger.LogInfo("Gun offset Z " + next.ToString("0.00") + " m.");
+        }
+
+        // , and . shrink and grow the HUD panel; with Shift they bring it nearer or push it
+        // further away, in 0.1 m steps. Setting the entry saves the config file.
+        internal static void AdjustHud(ConfigEntry<float> entry, float step, float min, float max, string label)
+        {
+            float next = Mathf.Clamp(Mathf.Round((entry.Value + step) * 10f) / 10f, min, max);
+            entry.Value = next;
+            Logger.LogInfo(label + " " + next.ToString("0.0") + " m.");
         }
 
         // [ lowers and ] raises the in-game eye height in 0.05 steps of HeightScale, about 8 cm
@@ -165,11 +211,17 @@ namespace DereliktVR
                 StereoRig.Tick();
                 OpenXr.OpenXrControllers.SetThresholds(Plugin.TriggerPress.Value, Plugin.TriggerRelease.Value);
                 MenuPointer.Tick();
+                VrHud.Tick();
                 if (Input.GetKeyDown(KeyCode.F8))
                 {
                     HeadPosePatch.Recenter();
                     OpenXr.OpenXrRuntime.RecenterScreen();
                 }
+
+                // The headset's own recenter (hold the system button) moved the tracking space;
+                // the screen already followed on the OpenXR thread.
+                if (OpenXr.OpenXrRuntime.ConsumeRuntimeRecenter())
+                    HeadPosePatch.Recenter();
 
                 // { and } are Shift+[ and Shift+]: legacy KeyCodes are physical keys, and
                 // KeyCode.LeftCurlyBracket does not fire on most layouts.
@@ -179,6 +231,20 @@ namespace DereliktVR
                     RasterResolution.Adjust(bracket);
                 else if (bracket != 0)
                     Plugin.AdjustHeadHeight(bracket);
+
+                int hud = Input.GetKeyDown(KeyCode.Comma) ? -1 : Input.GetKeyDown(KeyCode.Period) ? +1 : 0;
+                if (hud != 0 && shift)
+                    Plugin.AdjustHud(Plugin.HudDistance, hud * 0.1f, 0.3f, 3f, "HUD distance");
+                else if (hud != 0)
+                    Plugin.AdjustHud(Plugin.HudWidth, hud * 0.1f, 0.3f, 3f, "HUD width");
+
+                int ipd = Input.GetKeyDown(KeyCode.Semicolon) ? -1 : Input.GetKeyDown(KeyCode.Quote) ? +1 : 0;
+                if (ipd != 0)
+                {
+                    float next = Mathf.Clamp(Mathf.Round((Plugin.IpdScale.Value + ipd * 0.05f) * 20f) / 20f, 0.5f, 2f);
+                    Plugin.IpdScale.Value = next;
+                    Plugin.Logger.LogInfo("IPD scale " + next.ToString("0.00") + ".");
+                }
 
                 if (Input.GetKeyDown(KeyCode.Minus))
                     Plugin.AdjustGunOffset(-1);
@@ -198,18 +264,17 @@ namespace DereliktVR
             }
         }
 
-        // IMGUI draws before the end-of-frame capture, so the cursor shows on the virtual screen.
-        void OnGUI()
+        // Quitting (menu or Alt+F4): stop the OpenXR thread and the render-thread copies
+        // while the runtime is still alive. Left running, they were still in managed code when
+        // the process tore .NET down, which crashed coreclr on every exit.
+        void OnApplicationQuit()
         {
-            try
-            {
-                GUI.depth = -1000;
-                MenuPointer.DrawCursor();
-            }
-            catch (Exception ex)
-            {
-                Plugin.Logger.LogWarning("Laser pointer cursor failed: " + ex.Message);
-            }
+            Plugin.Shutdown("quit");
+        }
+
+        void OnDestroy()
+        {
+            Plugin.Shutdown("destroy");
         }
 
         // The virtual screen captures the finished frame, after UI overlays are drawn.

@@ -338,6 +338,32 @@ namespace DereliktVR.OpenXr
             }
         }
 
+        // SteamVR hands out TYPELESS swapchain textures, and a render target view on a typeless
+        // texture needs an explicit format: with a null description creation fails, which left
+        // the laser beams black (never cleared) and eye clears doing nothing.
+        internal static IntPtr CreateView(IntPtr device, IntPtr texture, int format)
+        {
+            if (device == IntPtr.Zero || texture == IntPtr.Zero)
+                return IntPtr.Zero;
+            IntPtr desc = Marshal.AllocHGlobal(20);
+            try
+            {
+                for (int i = 0; i < 20; i += 4)
+                    Marshal.WriteInt32(desc, i, 0);
+                Marshal.WriteInt32(desc, 0, format);
+                Marshal.WriteInt32(desc, 4, 4); // D3D11_RTV_DIMENSION_TEXTURE2D, mip 0
+                CreateRenderTargetViewDelegate createView = Vtable<CreateRenderTargetViewDelegate>(device, CreateRenderTargetViewSlot);
+                IntPtr view;
+                if (createView(device, texture, desc, out view) >= 0 && view != IntPtr.Zero)
+                    return view;
+                return createView(device, texture, IntPtr.Zero, out view) >= 0 ? view : IntPtr.Zero;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(desc);
+            }
+        }
+
         static bool _loggedPose;
         static bool _loggedFrame;
 
@@ -379,6 +405,84 @@ namespace DereliktVR.OpenXr
                 return;
             _sharedScreen = new SharedScreen { Handle = handle, Width = width, Height = height, Keyed = keyed };
         }
+
+        const int EventDataReferenceSpaceChangePending = 22;
+        static long _spaceChangeTime;
+        static int _runtimeRecenters;
+        static int _runtimeRecentersSeen;
+
+        // True once after the runtime recentered its tracking space.
+        public static bool ConsumeRuntimeRecenter()
+        {
+            int count = Volatile.Read(ref _runtimeRecenters);
+            if (count == _runtimeRecentersSeen)
+                return false;
+            _runtimeRecentersSeen = count;
+            return true;
+        }
+
+        // During gameplay the screen's shared texture carries the HUD instead, shown as a quad
+        // locked to the head (view space) in front of the stereo image.
+        static volatile bool _hudMode;
+        static float _hudDistance = 1f;
+        static float _hudWidth = 0.9f;
+        static bool _loggedHudLayer;
+
+        public static void SetHud(bool active, float distance, float width)
+        {
+            _hudDistance = Mathf.Max(0.2f, distance);
+            _hudWidth = Mathf.Max(0.1f, width);
+            _hudMode = active;
+        }
+
+        // Copies this frame's HUD into the screen swapchain; true when there is an image to show.
+        static bool FrameHud(ulong session, IntPtr device, IntPtr context, bool render)
+        {
+            if (!_hudMode || !render || !SyncSharedScreen(device) || !EnsureScreenSwapchain(session))
+                return false;
+            bool held;
+            uint index;
+            bool ready = AcquireImage(_screenEye, out index, out held);
+            bool shown = ready && CopyScreen(context, index);
+            if (held)
+            {
+                var release = new OpenXrBindings.XrSwapchainImageReleaseInfo { Type = OpenXrBindings.XrStructureType.SwapchainImageReleaseInfo };
+                OpenXrBindings.xrReleaseSwapchainImage(_screenEye.Swapchain, ref release);
+            }
+
+            return shown;
+        }
+
+        static OpenXrBindings.XrCompositionLayerQuad HudLayer(ulong viewSpace)
+        {
+            float width = _hudWidth;
+            return new OpenXrBindings.XrCompositionLayerQuad
+            {
+                Type = OpenXrBindings.XrStructureType.CompositionLayerQuad,
+                // Blend with the texture's alpha: the HUD texture is cleared transparent.
+                LayerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+                Space = viewSpace,
+                EyeVisibility = 0,
+                SubImage = new OpenXrBindings.XrSwapchainSubImage
+                {
+                    Swapchain = _screenEye.Swapchain,
+                    ImageRect = new OpenXrBindings.XrRect2Di
+                    {
+                        Offset = new OpenXrBindings.XrOffset2Di(),
+                        Extent = new OpenXrBindings.XrExtent2Di { Width = (int)_screenEye.Width, Height = (int)_screenEye.Height }
+                    },
+                    ImageArrayIndex = 0
+                },
+                Pose = new OpenXrBindings.XrPosef
+                {
+                    Orientation = new OpenXrBindings.XrQuaternionf { W = 1f },
+                    Position = new OpenXrBindings.XrVector3f { Z = -_hudDistance }
+                },
+                Size = new OpenXrBindings.XrExtent2Df { Width = width, Height = width * _screenEye.Height / _screenEye.Width }
+            };
+        }
+
+        const ulong XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT = 0x00000002;
 
         // F8: move the screen in front of the current view.
         public static void RecenterScreen()
@@ -707,6 +811,14 @@ namespace DereliktVR.OpenXr
             var views = new OpenXrBindings.XrView[Math.Max(eyes.Length, 2)];
             bool located = begun == OpenXrBindings.XR_SUCCESS
                 && Locate(session, localSpace, viewSpace, state.PredictedDisplayTime, views);
+            if (located && _spaceChangeTime != 0 && state.PredictedDisplayTime >= _spaceChangeTime)
+            {
+                // The pose just published is in the new space: recenter the screen here and
+                // let the Unity side recenter the head (and controllers) on its next frame.
+                _spaceChangeTime = 0;
+                _screenRecenter = true;
+                Interlocked.Increment(ref _runtimeRecenters);
+            }
             if (_screenMode)
             {
                 _wasScreen = true;
@@ -760,7 +872,14 @@ namespace DereliktVR.OpenXr
                     views[i] = shown.Views[i];
             }
 
-            int ended = Submit(session, state, localSpace, eyes, views, showStereo && located);
+            bool hud = showStereo && located && FrameHud(session, device, context, begun == OpenXrBindings.XR_SUCCESS);
+            if (hud && !_loggedHudLayer)
+            {
+                _loggedHudLayer = true;
+                _log("HUD layer is being submitted to the headset.");
+            }
+
+            int ended = Submit(session, state, localSpace, eyes, views, showStereo && located, hud, viewSpace);
             if (!showStereo && !_loggedWaitingImage && _pose != null && _pose.Valid)
             {
                 _loggedWaitingImage = true;
@@ -933,11 +1052,12 @@ namespace DereliktVR.OpenXr
             return true;
         }
 
-        static int Submit(ulong session, OpenXrBindings.XrFrameState state, ulong localSpace, Eye[] eyes, OpenXrBindings.XrView[] views, bool withLayer)
+        static int Submit(ulong session, OpenXrBindings.XrFrameState state, ulong localSpace, Eye[] eyes, OpenXrBindings.XrView[] views, bool withLayer, bool withHud, ulong viewSpace)
         {
             IntPtr viewPtr = IntPtr.Zero;
             IntPtr layerPtr = IntPtr.Zero;
             IntPtr layerList = IntPtr.Zero;
+            IntPtr hudPtr = IntPtr.Zero;
             try
             {
                 var end = new OpenXrBindings.XrFrameEndInfo
@@ -988,9 +1108,17 @@ namespace DereliktVR.OpenXr
                     };
                     layerPtr = Marshal.AllocHGlobal(Marshal.SizeOf<OpenXrBindings.XrCompositionLayerProjection>());
                     Marshal.StructureToPtr(layer, layerPtr, false);
-                    layerList = Marshal.AllocHGlobal(IntPtr.Size);
+                    layerList = Marshal.AllocHGlobal(IntPtr.Size * 2);
                     Marshal.WriteIntPtr(layerList, layerPtr);
                     end.LayerCount = 1;
+                    if (withHud && _screenEye != null)
+                    {
+                        hudPtr = Marshal.AllocHGlobal(Marshal.SizeOf<OpenXrBindings.XrCompositionLayerQuad>());
+                        Marshal.StructureToPtr(HudLayer(viewSpace), hudPtr, false);
+                        Marshal.WriteIntPtr(layerList, IntPtr.Size, hudPtr);
+                        end.LayerCount = 2;
+                    }
+
                     end.Layers = layerList;
                 }
 
@@ -1002,6 +1130,8 @@ namespace DereliktVR.OpenXr
                     Marshal.FreeHGlobal(layerList);
                 if (layerPtr != IntPtr.Zero)
                     Marshal.FreeHGlobal(layerPtr);
+                if (hudPtr != IntPtr.Zero)
+                    Marshal.FreeHGlobal(hudPtr);
                 if (viewPtr != IntPtr.Zero)
                     Marshal.FreeHGlobal(viewPtr);
             }
@@ -1238,6 +1368,23 @@ namespace DereliktVR.OpenXr
                     }
 
                     int type = Marshal.ReadInt32(buffer);
+                    if (type == EventDataReferenceSpaceChangePending)
+                    {
+                        // The runtime's own recenter (e.g. holding the Meta / system button
+                        // until its countdown finishes) moves the LOCAL space at changeTime.
+                        // Our stored centre would be in the old space, so recenter again once
+                        // the poses are in the new one.
+                        int spaceType = Marshal.ReadInt32(buffer, 24);
+                        long changeTime = Marshal.ReadInt64(buffer, 32);
+                        if (spaceType == (int)OpenXrBindings.XrReferenceSpaceType.Local)
+                        {
+                            _spaceChangeTime = changeTime <= 0 ? 1 : changeTime;
+                            _log("Headset recenter from the runtime; following it.");
+                        }
+
+                        continue;
+                    }
+
                     if (type != (int)OpenXrBindings.XrStructureType.EventDataSessionStateChanged)
                         continue;
 
@@ -1549,20 +1696,13 @@ namespace DereliktVR.OpenXr
                     return Array.Empty<Eye>();
 
                 eye.RenderTargets = new IntPtr[eye.Images.Length];
-                CreateRenderTargetViewDelegate createView = Vtable<CreateRenderTargetViewDelegate>(device, CreateRenderTargetViewSlot);
                 int created = 0;
                 for (int image = 0; image < eye.Images.Length; image++)
                 {
-                    IntPtr view;
-                    int hr = createView(device, eye.Images[image].Texture, IntPtr.Zero, out view);
-                    if (hr < 0)
-                    {
-                        eye.RenderTargets[image] = IntPtr.Zero;
-                        continue;
-                    }
-
+                    IntPtr view = CreateView(device, eye.Images[image].Texture, (int)format);
                     eye.RenderTargets[image] = view;
-                    created++;
+                    if (view != IntPtr.Zero)
+                        created++;
                 }
 
                 IntPtr firstTexture = eye.Images.Length > 0 ? eye.Images[0].Texture : IntPtr.Zero;

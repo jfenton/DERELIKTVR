@@ -2,8 +2,9 @@ DERELIKT VR
 ===========
 
 An unofficial VR mod for DERELIKT (Steam release). Full 6DoF head tracking in stereo 3D,
-motion-controller aiming and thumbstick movement. Menus, inventory, pause screens and
-cutscenes appear on a large floating screen.
+motion-controller aiming with one or two hands, a holster at your side and thumbstick
+movement. The HUD floats in front of you and the crosshair sits where your gun points.
+Menus, inventory, pause screens and cutscenes appear on a large floating screen.
 
 Not affiliated with or endorsed by the developers of DERELIKT.
 
@@ -30,26 +31,31 @@ prepares the game. Later launches are quick, and it repeats this only after game
 CONTROLS (Quest / Touch layout; other controllers map to the nearest equivalents)
 --------
 Right trigger ............. Fire
-Right grip ................ Aim
-Left grip (two-handed gun)  Steady the gun with your left hand
+Left grip near the barrel . Hold the gun with both hands (also aims down the sights)
+Right grip at your side ... Let go to holster the gun; grip again there to draw it
 Left stick ................ Move (in the direction you are looking)
+Left stick click .......... Sprint (until you stop moving, or click again)
 Right stick left/right .... Turn
 Right stick up/down ....... Next / previous weapon
 Right stick click ......... Crouch
-A ......................... Use / interact
-B / Y ..................... Next / previous weapon
+A ......................... Jump
+B ......................... Use / interact
+Y ......................... Next weapon
 X ......................... Reload
 
 Menus and floating screen:
-  Point a controller at the screen to move the cursor; the trigger presses Enter
-  (and E, which loading screens wait for).
-  Pull the other hand's trigger to switch the pointer to that hand.
+  Point a controller at the screen and pull the trigger to click there (it also presses
+  E, which loading screens wait for). Pulling the trigger while pointing away from the
+  screen presses Enter instead. Pull the other hand's trigger to switch hands.
 
 Keyboard:
-  F8 ....... Recenter the view (and move the floating screen in front of you)
+  F8 ....... Recenter the view (and move the floating screen in front of you). Your
+             headset's own recenter (hold the Meta / system button) works too.
   [  ] ..... Lower / raise your in-game head height
   {  } ..... Lower / raise the game's render resolution (PSX look) in steps of 50
   -  = ..... Move the gun back / forward in your hand (1 cm steps)
+  ,  . ..... Shrink / grow the HUD panel; with Shift, bring it nearer / push it away
+  ;  ' ..... Lower / raise the stereo separation (IPD scale, steps of 0.05)
   F9 ....... Toggle right-stick movement: the right stick moves you where you look,
              the left stick turns and flicks weapons
 
@@ -62,6 +68,12 @@ Edit it while the game is closed. Useful entries:
   [Controllers] SwapHands ..... true for left-handed play
   [Controllers] GunPitch ...... tilt of the gun relative to the controller
   [Controllers] FireHaptics ... vibration strength when firing (0 turns it off)
+  [Controllers] HolsterDrop ... how low (m below your head) counts as "at your side"
+  [Controllers] WeaponSmoothing  smoothing of gun tracking (0 off)
+  [HUD] Distance / Width ...... size and distance of the HUD panel
+  [HUD] Reticle / ReticleScale  the in-world crosshair
+  [HUD] FlipVertical ......... true if the HUD appears upside down
+  [Graphics] IpdScale ......... stereo separation (1 = your headset's IPD)
   [Locomotion] SnapTurnDegrees  e.g. 30 for snap turning instead of smooth turning
   [Screen] Distance / Width ... size and distance of the floating screen
   [Screen] MenuTrigger ........ Click, for menus that need a mouse click

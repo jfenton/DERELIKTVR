@@ -88,16 +88,33 @@ namespace DereliktVR
             }
         }
 
+        static volatile bool _recenterRequested;
+
+        // F8, or the runtime's own recenter. In gameplay the request is applied in the
+        // LateUpdate postfix with exactly the pose that frame renders with, so the head,
+        // controllers and body all switch to the new centre together. Outside gameplay there
+        // is no postfix, so it is applied straight away from the latest pose.
         public static void Recenter()
         {
+            _recenterRequested = true;
+            if (InGameplayNow())
+                return;
+
             Quaternion rotation;
             Vector3 position;
             if (!OpenXr.OpenXrRuntime.TryGetRawPose(out rotation, out position))
             {
-                Plugin.Log.LogInfo("F8 recenter ignored: headset pose is not valid yet.");
+                Plugin.Log.LogInfo("Recenter ignored: headset pose is not valid yet.");
                 return;
             }
 
+            CaptureCenter(rotation, position);
+            _recenterRequested = false;
+            Plugin.Log.LogInfo("Headset recentered.");
+        }
+
+        static void CaptureCenter(Quaternion rotation, Vector3 position)
+        {
             lock (Gate)
             {
                 _recenterRotation = YawOnly(rotation);
@@ -106,8 +123,6 @@ namespace DereliktVR
                 _consumed = Vector3.zero;
                 _pendingCharacter = null;
             }
-
-            Plugin.Log.LogInfo("Headset recentered.");
         }
 
         // Recentering must only take heading. Capturing pitch and roll too made whatever
@@ -239,18 +254,18 @@ namespace DereliktVR
 
                 Quaternion deltaRotation;
                 Vector3 deltaPosition;
+                bool first;
+                lock (Gate)
+                    first = !_recenterCaptured;
+                if (first || _recenterRequested)
+                {
+                    _recenterRequested = false;
+                    CaptureCenter(rawRotation, rawPosition);
+                    Plugin.Log.LogInfo(first ? "Headset recentered on the first pose." : "Headset recentered.");
+                }
+
                 lock (Gate)
                 {
-                    if (!_recenterCaptured)
-                    {
-                        _recenterRotation = YawOnly(rawRotation);
-                        _recenterPosition = rawPosition;
-                        _recenterCaptured = true;
-                        _consumed = Vector3.zero;
-                        _pendingCharacter = null;
-                        Plugin.Log.LogInfo("Headset recentered on the first pose.");
-                    }
-
                     deltaRotation = Quaternion.Inverse(_recenterRotation) * rawRotation;
                     deltaPosition = Quaternion.Inverse(_recenterRotation) * (rawPosition - _recenterPosition);
                 }
@@ -319,6 +334,7 @@ namespace DereliktVR
                 Transform weapon = WeaponTransform(__instance);
                 if (weapon != null && weapon != fps && !IsDescendant(weapon, fps))
                     ApplyOffset(weapon, ref _weaponBaseCaptured, ref _weaponBasePosition, offset, undo);
+                VrHud.Place(fps);
 
                 // Controllers map through the same origin as the head: the tracked movement the
                 // body has already followed, and the height change, are part of it.

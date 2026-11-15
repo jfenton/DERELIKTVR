@@ -28,12 +28,11 @@ namespace DereliktVR.OpenXr
             public PointerHit Right;
         }
 
-        const float BeamWidth = 0.004f;
+        const float BeamWidth = 0.002f;
         const float BeamMissLength = 1.5f;
         const uint BeamTextureSize = 16;
-        // Amber. Clear values are linear (OpenXR treats both sRGB and UNorm swapchains that
-        // way); 0.52 linear is the 0.75 green of the cursor's sRGB amber.
-        static readonly float[] BeamColor = { 1f, 0.52f, 0f, 1f };
+        // Yellow. Clear values are linear; the sRGB view encodes them.
+        static readonly float[] BeamColor = { 1f, 0.8f, 0f, 1f };
 
         static volatile PointerHits _pointerHits = new PointerHits();
         static Eye _beamEye;
@@ -178,12 +177,8 @@ namespace DereliktVR.OpenXr
             }
 
             eye.RenderTargets = new IntPtr[eye.Images.Length];
-            CreateRenderTargetViewDelegate createView = Vtable<CreateRenderTargetViewDelegate>(device, CreateRenderTargetViewSlot);
             for (int image = 0; image < eye.Images.Length; image++)
-            {
-                IntPtr view;
-                eye.RenderTargets[image] = createView(device, eye.Images[image].Texture, IntPtr.Zero, out view) >= 0 ? view : IntPtr.Zero;
-            }
+                eye.RenderTargets[image] = CreateView(device, eye.Images[image].Texture, (int)createInfo.Format);
 
             // Cycle through every image once so whichever one is current holds the colour.
             ClearRenderTargetViewDelegate clear = Vtable<ClearRenderTargetViewDelegate>(context, ClearRenderTargetViewSlot);
@@ -201,6 +196,7 @@ namespace DereliktVR.OpenXr
                 OpenXrBindings.xrReleaseSwapchainImage(eye.Swapchain, ref release);
             }
 
+            Vtable<FlushDelegate>(context, 111)(context);
             _beamEye = eye;
             _beamFailed = false;
             _log("Laser pointer beam swapchain created.");
