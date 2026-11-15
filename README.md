@@ -58,7 +58,8 @@ game's files.
   and jump. F9 swaps to moving with the right stick.
 
 **Interface**
-- A VR options menu (F7 or the left controller's menu button) with every setting below:
+- A VR options menu (F7, the left controller's menu button, or VR Options in the game's
+  own Options menu) with every setting below:
   eye height, IPD, gun pitch and offset, smoothing, haptics, holster height, turning, HUD
   and reticle size, menu screen size, render resolution and more. It pauses the game and
   saves as you change things.
@@ -142,8 +143,8 @@ the game's level select (from the main menu or in game). It is off by default.
 
 ## Settings
 
-Most settings can be changed in game from the VR options menu (F7 or the left menu
-button). All of them are in `BepInEx\config\derelikt.vr.cfg` after the first launch; edit
+Most settings can be changed in game from the VR options menu (F7, the left menu
+button, or VR Options in the game's Options menu). All of them are in `BepInEx\config\derelikt.vr.cfg` after the first launch; edit
 that file while the game is closed. Every entry is documented in the file; the useful ones:
 
 | Section | Entry | Default | What it does |

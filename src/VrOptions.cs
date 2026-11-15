@@ -41,6 +41,13 @@ namespace DereliktVR
 
         public static bool IsOpen => _open;
 
+        // From the game's own Options menu entry.
+        public static void OpenMenu()
+        {
+            if (!_open)
+                Open();
+        }
+
         public static void Tick()
         {
             try
@@ -123,6 +130,7 @@ namespace DereliktVR
             _disabledMap = false;
             Cursor.lockState = _savedLock;
             Cursor.visible = _savedVisible;
+            OptionsMenuEntry.Closed();
             Plugin.Log.LogInfo("VR options closed.");
         }
 

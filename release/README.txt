@@ -69,8 +69,8 @@ Keyboard:
 
 SETTINGS
 --------
-Most settings can be changed in game from the VR options menu (F7 or the left
-controller's menu button): eye height, IPD, gun position, turning, HUD size and more.
+Most settings can be changed in game from the VR options menu (F7, the left
+controller's menu button, or VR Options in the game's own Options menu): eye height, IPD, gun position, turning, HUD size and more.
 It pauses the game while open. All settings are also in this file after the first launch:
   BepInEx\config\derelikt.vr.cfg
 Edit it while the game is closed. Useful entries:

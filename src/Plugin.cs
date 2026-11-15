@@ -98,6 +98,7 @@ namespace DereliktVR
             RasterResolution.Apply(HarmonyInstance);
             DevTools.Apply(HarmonyInstance);
             FlashlightPatch.Apply(HarmonyInstance);
+            OptionsMenuEntry.Apply(HarmonyInstance);
 
             // Registers VrBehaviour with Il2CppInterop's class injector and adds it to a
             // persistent hidden GameObject.
