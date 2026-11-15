@@ -647,8 +647,8 @@ namespace DereliktVR.OpenXr
             list.Add(Pair(_weapon, "/user/hand/left/input/y/click"));
             list.Add(Pair(_sprint, "/user/hand/left/input/thumbstick/click"));
             HandFloats(list, "right");
-            list.Add(Pair(_jump, "/user/hand/right/input/a/click"));
-            list.Add(Pair(_use, "/user/hand/right/input/b/click"));
+            list.Add(Pair(_use, "/user/hand/right/input/a/click"));
+            list.Add(Pair(_jump, "/user/hand/right/input/b/click"));
             list.Add(Pair(_crouch, "/user/hand/right/input/thumbstick/click"));
             return list;
         }
@@ -659,8 +659,8 @@ namespace DereliktVR.OpenXr
             foreach (string hand in new[] { "left", "right" })
             {
                 HandFloats(list, hand);
-                list.Add(Pair(hand == "right" ? _jump : _reload, "/user/hand/" + hand + "/input/a/click"));
-                list.Add(Pair(hand == "right" ? _use : _weapon, "/user/hand/" + hand + "/input/b/click"));
+                list.Add(Pair(hand == "right" ? _use : _reload, "/user/hand/" + hand + "/input/a/click"));
+                list.Add(Pair(hand == "right" ? _jump : _weapon, "/user/hand/" + hand + "/input/b/click"));
             }
 
             list.Add(Pair(_crouch, "/user/hand/right/input/thumbstick/click"));

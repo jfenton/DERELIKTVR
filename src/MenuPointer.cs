@@ -126,6 +126,7 @@ namespace DereliktVR
         static bool _triggerE;
         static Key _stickKey = Key.None;
         static bool _buttonEnter;
+        static bool _buttonE;
         static bool _buttonEscape;
         static string _sentKeys = "";
 
@@ -133,7 +134,8 @@ namespace DereliktVR
         const float NavRelease = 0.35f;
 
         // Either stick held in a direction holds that arrow key (the game repeats it, as for
-        // a held d-pad); A is Enter, B is Escape.
+        // a held d-pad); A is Enter and E (E advances dialogue and loading prompts), B is
+        // Escape.
         static void Navigate(bool screen, OpenXr.ControllerHand left, OpenXr.ControllerHand right)
         {
             Vector2 stick = screen ? Vector2.ClampMagnitude(left.Stick + right.Stick, 1f) : Vector2.zero;
@@ -146,8 +148,9 @@ namespace DereliktVR
 
             bool swap = Plugin.SwapHands.Value;
             OpenXr.ControllerHand face = swap ? left : right;
-            _buttonEnter = screen && face.JumpHeld;
-            _buttonEscape = screen && face.UseHeld;
+            _buttonEnter = screen && face.UseHeld;
+            _buttonE = _buttonEnter;
+            _buttonEscape = screen && face.JumpHeld;
             FlushKeys();
         }
 
@@ -163,7 +166,7 @@ namespace DereliktVR
             var keys = new System.Collections.Generic.List<Key>(4);
             if (_triggerEnter || _buttonEnter)
                 keys.Add(Key.Enter);
-            if (_triggerE)
+            if (_triggerE || _buttonE)
                 keys.Add(Key.E);
             if (_buttonEscape)
                 keys.Add(Key.Escape);

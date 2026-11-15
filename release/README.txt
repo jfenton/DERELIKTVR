@@ -38,8 +38,8 @@ Left stick click .......... Sprint (until you stop moving, or click again)
 Right stick left/right .... Turn
 Right stick up/down ....... Next / previous weapon
 Right stick click ......... Crouch
-A ......................... Jump
-B ......................... Use / interact
+A ......................... Use / interact / advance dialogue
+B ......................... Jump
 Y ......................... Next weapon
 X ......................... Reload
 
@@ -47,6 +47,8 @@ Menus and floating screen:
   Point a controller at the screen and pull the trigger to click there (it also presses
   E, which loading screens wait for). Pulling the trigger while pointing away from the
   screen presses Enter instead. Pull the other hand's trigger to switch hands.
+  Either thumbstick moves through menu items; A confirms (and advances dialogue),
+  B goes back.
 
 Keyboard:
   F8 ....... Recenter the view (and move the floating screen in front of you). Your
