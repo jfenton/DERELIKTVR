@@ -265,7 +265,13 @@ namespace DereliktVR
                 bool isLeft = source.Left == camera;
                 OpenXr.OpenXrRuntime.StereoEye eye = isLeft ? left : right;
                 Transform anchor = _playerCamera != null ? _playerCamera.transform : source.Camera.transform;
-                Matrix4x4 relative = anchor.worldToLocalMatrix * source.Camera.transform.localToWorldMatrix;
+                // While the controller holds the gun it is placed in world space at the hand, so
+                // the weapon eyes must see from exactly the player's eyes. The weapon camera's
+                // own offset (moved by head tracking in a different parent, which goes wrong
+                // as soon as eye height is adjusted) would draw the gun away from the hand.
+                Matrix4x4 relative = source.Camera != _playerCamera && ControllerPose.DrivingNow
+                    ? Matrix4x4.identity
+                    : anchor.worldToLocalMatrix * source.Camera.transform.localToWorldMatrix;
                 Matrix4x4 eyeWorld = anchor.localToWorldMatrix
                     * Matrix4x4.TRS(eye.LocalPosition * Plugin.IpdScale.Value, eye.LocalRotation, Vector3.one)
                     * relative;

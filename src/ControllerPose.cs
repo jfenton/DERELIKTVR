@@ -81,8 +81,11 @@ namespace DereliktVR
         static Vector3 _gunPosition;
         static Quaternion _gunRotation = Quaternion.identity;
 
-        // True while the gun is holstered: the weapon eye cameras draw nothing.
+        // True while the gun is holstered.
         public static bool Holstered => _holstered;
+
+        // True when the controller placed the gun this frame or the last.
+        public static bool DrivingNow => _gunFrame >= Time.frameCount - 1;
 
         sealed class SavedOrigin
         {
