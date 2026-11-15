@@ -7,7 +7,7 @@ namespace DereliktVR
 {
     // Developer-only level select, off unless [Developer] Enabled = true. The release build
     // gates the game's own level select off; this turns it back on:
-    //   F10  opens level select (the main menu's level button is also forced on)
+    //   F10  opens level select (the main menu's own level button stays hidden)
     // Only the level-select flag is forced. Forcing the cheats flags as well unsettled the
     // game, and the developer cheats panel did not work, so both were dropped.
     static class DevTools
@@ -15,7 +15,6 @@ namespace DereliktVR
         static Type _cheatsType;
         static Type _menuType;
         static MemberRef _levelSelectField;
-        static MemberRef _levelButtonField;
         static float _nextSearch;
         static Component _cheats;
         static Component _menu;
@@ -43,8 +42,6 @@ namespace DereliktVR
                 }
             }
 
-            if (_menuType != null)
-                _levelButtonField = Il2.Field(_menuType, "selectLevelButton");
             Plugin.Log.LogWarning("Developer tools are ON: F10 opens level select.");
         }
 
@@ -83,14 +80,11 @@ namespace DereliktVR
         }
 
         // IL2CPP inlines the auto-property getter at most call sites, so also set its backing
-        // field and show the main menu's level button.
+        // field.
         static void ForceLevelSelect()
         {
             if (_cheats != null)
                 _levelSelectField?.SetValue(_cheats, true);
-            if (_menu != null && _levelButtonField?.GetValue(_menu) is Component button && button != null
-                && _menu.gameObject.activeInHierarchy && !button.gameObject.activeSelf)
-                button.gameObject.SetActive(true);
         }
 
         static void OpenLevelSelect()
