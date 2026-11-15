@@ -51,6 +51,66 @@ namespace DereliktVR
         // True in live VR gameplay with the HUD enabled: StereoRig renders it for the headset.
         public static bool Active => _active;
 
+        static readonly List<UnityEngine.UI.Graphic> _suppressed = new List<UnityEngine.UI.Graphic>();
+        static float _nextSuppressScan;
+
+        static void SuppressFullscreen()
+        {
+            if (Time.unscaledTime >= _nextSuppressScan)
+            {
+                _nextSuppressScan = Time.unscaledTime + 0.5f;
+                var all = UnityEngine.Object.FindObjectsByType<UnityEngine.UI.Graphic>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                for (int i = 0; i < all.Length; i++)
+                {
+                    UnityEngine.UI.Graphic graphic = all[i];
+                    if (graphic == null || graphic.TryCast<TMPro.TMP_Text>() != null || !IsFullscreenOverlay(graphic))
+                        continue;
+                    if (graphic.transform.root.name.StartsWith("DereliktVR"))
+                        continue;
+                    bool known = false;
+                    for (int j = 0; j < _suppressed.Count && !known; j++)
+                        known = _suppressed[j] == graphic;
+                    if (!known)
+                        _suppressed.Add(graphic);
+                }
+            }
+
+            for (int i = 0; i < _suppressed.Count; i++)
+            {
+                if (_suppressed[i] != null && _suppressed[i].enabled)
+                    _suppressed[i].enabled = false;
+            }
+        }
+
+        static void RestoreFullscreen()
+        {
+            if (_suppressed.Count == 0)
+                return;
+            for (int i = 0; i < _suppressed.Count; i++)
+            {
+                if (_suppressed[i] != null)
+                    _suppressed[i].enabled = true;
+            }
+
+            _suppressed.Clear();
+            _nextSuppressScan = 0f;
+        }
+
+        static bool IsFullscreenOverlay(UnityEngine.UI.Graphic graphic)
+        {
+            Canvas canvas = graphic.GetComponentInParent<Canvas>(true);
+            Canvas root = canvas != null ? canvas.rootCanvas : null;
+            if (root == null || root.renderMode != RenderMode.ScreenSpaceOverlay)
+                return false;
+            RectTransform rootRect = root.GetComponent<RectTransform>();
+            Rect area = rootRect != null ? rootRect.rect : new Rect(0f, 0f, 1f, 1f);
+            Vector3 scale = graphic.rectTransform.lossyScale;
+            Vector3 rootScale = root.transform.lossyScale;
+            float width = graphic.rectTransform.rect.width * scale.x / Mathf.Max(1e-6f, rootScale.x);
+            float height = graphic.rectTransform.rect.height * scale.y / Mathf.Max(1e-6f, rootScale.y);
+            return width >= area.width * 0.9f && height >= area.height * 0.9f;
+        }
+
         static readonly List<UnityEngine.UI.Graphic> _fades = new List<UnityEngine.UI.Graphic>();
         static float _nextFadeScan;
 
@@ -123,13 +183,22 @@ namespace DereliktVR
                 // A screen fade (level start, teleports) is a full-screen dark image on the
                 // overlay UI; in the headset it would be a black panel hanging in front of you,
                 // so the HUD layer waits until the fade has cleared.
-                _active = vr && Plugin.HudInHeadset.Value && canvas != null && FadeAlpha() < 0.03f;
+                // Full-screen overlay images (damage and low-health vignettes, heal flash,
+                // hazmat visor, fades) would be a dark or tinted panel behind the HUD in the
+                // headset. They are switched off during VR gameplay and restored after.
+                bool hudWanted = vr && Plugin.HudInHeadset.Value && canvas != null;
+                if (hudWanted)
+                    SuppressFullscreen();
+                else
+                    RestoreFullscreen();
+                _active = hudWanted && FadeAlpha() < 0.03f;
                 OpenXr.OpenXrRuntime.SetHud(_active, Plugin.HudDistance.Value, Plugin.HudWidth.Value);
 
                 // The game's crosshair sits at the screen centre, which means nothing in a
                 // headset: it is always hidden in VR gameplay, reticle or not.
                 if (!vr || canvas == null)
                 {
+                    RestoreFullscreen();
                     RestoreScreenCrossHairs();
                     ShowReticle(false);
                     _canvas = null;

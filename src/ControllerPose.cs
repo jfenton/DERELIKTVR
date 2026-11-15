@@ -1084,12 +1084,16 @@ namespace DereliktVR
         static Vector3 _rayOrigin;
         static Vector3 _rayDirection = Vector3.forward;
         static MemberRef _fpsCameraField;
+        static MemberRef _fpsRootField;
 
         sealed class SavedCamera
         {
             public Transform Camera;
             public Vector3 Position;
             public Quaternion Rotation;
+            public Transform Root;
+            public Vector3 RootPosition;
+            public Quaternion RootRotation;
         }
 
         // PlayerController.Update decides what you are looking at (interactables, pickups,
@@ -1102,13 +1106,35 @@ namespace DereliktVR
                 if (!Plugin.Enabled.Value || _rayFrame < Time.frameCount - 2 || !HeadPosePatch.AllowsTracking(__instance))
                     return;
                 if (_fpsCameraField == null)
+                {
                     _fpsCameraField = Il2.Field(__instance.GetType(), "playerFpsCamera");
+                    _fpsRootField = Il2.Field(__instance.GetType(), "_fpsCameraRoot");
+                }
+
                 Camera camera = _fpsCameraField?.GetValue(__instance) as Camera;
-                if (camera == null)
+                Transform root = _fpsRootField?.GetValue(__instance) as Transform;
+                if (camera == null && root == null)
                     return;
-                Transform transform = camera.transform;
-                __state = new SavedCamera { Camera = transform, Position = transform.localPosition, Rotation = transform.localRotation };
-                transform.SetPositionAndRotation(_rayOrigin, Quaternion.LookRotation(_rayDirection, Vector3.up));
+                // The look check casts from the camera root (the movement state's
+                // _fpsCameraRoot) or the camera; put both on the reticle ray.
+                Quaternion look = Quaternion.LookRotation(_rayDirection, Vector3.up);
+                __state = new SavedCamera();
+                if (root != null)
+                {
+                    __state.Root = root;
+                    __state.RootPosition = root.localPosition;
+                    __state.RootRotation = root.localRotation;
+                    root.SetPositionAndRotation(_rayOrigin, look);
+                }
+
+                if (camera != null)
+                {
+                    Transform transform = camera.transform;
+                    __state.Camera = transform;
+                    __state.Position = transform.localPosition;
+                    __state.Rotation = transform.localRotation;
+                    transform.SetPositionAndRotation(_rayOrigin, look);
+                }
             }
             catch (Exception ex)
             {
@@ -1118,11 +1144,28 @@ namespace DereliktVR
 
         static void InteractionPostfix(SavedCamera __state)
         {
-            if (__state == null || __state.Camera == null)
+            if (__state == null)
                 return;
-            __state.Camera.localPosition = __state.Position;
-            __state.Camera.localRotation = __state.Rotation;
+            if (__state.Root != null)
+            {
+                __state.Root.localPosition = __state.RootPosition;
+                __state.Root.localRotation = __state.RootRotation;
+            }
+
+            if (__state.Camera != null)
+            {
+                __state.Camera.localPosition = __state.Position;
+                __state.Camera.localRotation = __state.Rotation;
+            }
+
+            if (!_loggedInteraction && (__state.Root != null || __state.Camera != null))
+            {
+                _loggedInteraction = true;
+                Plugin.Log.LogInfo("Interaction follows the reticle ray.");
+            }
         }
+
+        static bool _loggedInteraction;
 
         static bool IsTwoHanded(string name)
         {
