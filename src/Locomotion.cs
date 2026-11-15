@@ -77,10 +77,15 @@ namespace DereliktVR
                 OpenXr.ControllerHand move = gunStickMoves ? gunHand : offHand;
                 OpenXr.ControllerHand turn = gunStickMoves ? offHand : gunHand;
 
-                Move(__instance, move.Stick);
+                if (StereoRig.ScreenMode)
+                    StopInjecting(__instance);
+                else
+                    Move(__instance, move.Stick);
                 Turn(turn.Stick.x);
-                Buttons(__instance, left.UseHeld || right.UseHeld, left.CrouchHeld || right.CrouchHeld);
-                JumpAndSprint(__instance, left.JumpHeld || right.JumpHeld, left.SprintHeld || right.SprintHeld, move.Stick);
+                // On the floating screen A and B navigate menus (MenuPointer) instead.
+                bool menu = StereoRig.ScreenMode;
+                Buttons(__instance, !menu && (left.UseHeld || right.UseHeld), !menu && (left.CrouchHeld || right.CrouchHeld));
+                JumpAndSprint(__instance, !menu && (left.JumpHeld || right.JumpHeld), !menu && (left.SprintHeld || right.SprintHeld), move.Stick);
             }
             catch (Exception ex)
             {

@@ -39,10 +39,21 @@ namespace DereliktVR
 
         public static void Tick()
         {
-            OpenXr.ControllerHand left;
-            OpenXr.ControllerHand right;
-            if (!Plugin.LaserPointer.Value || !StereoRig.ScreenMode || !OpenXr.OpenXrRuntime.IsRunning
-                || !OpenXr.OpenXrControllers.TryRead(out left, out right))
+            OpenXr.ControllerHand left = default;
+            OpenXr.ControllerHand right = default;
+            bool screen = StereoRig.ScreenMode && OpenXr.OpenXrRuntime.IsRunning
+                && OpenXr.OpenXrControllers.TryRead(out left, out right);
+            if (!screen)
+            {
+                left = default;
+                right = default;
+            }
+
+            // Sticks and face buttons drive keyboard navigation on every menu, for screens
+            // that ignore the mouse (the first-run language choice) and as a plain
+            // controller alternative to the laser.
+            Navigate(screen, left, right);
+            if (!screen || !Plugin.LaserPointer.Value)
             {
                 Release();
                 SetKeys(false, false);
@@ -111,29 +122,62 @@ namespace DereliktVR
             }
         }
 
-        static bool _enterDown;
-        static bool _eDown;
+        static bool _triggerEnter;
+        static bool _triggerE;
+        static Key _stickKey = Key.None;
+        static bool _buttonEnter;
+        static bool _buttonEscape;
+        static string _sentKeys = "";
+
+        const float NavPress = 0.6f;
+        const float NavRelease = 0.35f;
+
+        // Either stick held in a direction holds that arrow key (the game repeats it, as for
+        // a held d-pad); A is Enter, B is Escape.
+        static void Navigate(bool screen, OpenXr.ControllerHand left, OpenXr.ControllerHand right)
+        {
+            Vector2 stick = screen ? Vector2.ClampMagnitude(left.Stick + right.Stick, 1f) : Vector2.zero;
+            if (_stickKey != Key.None && stick.magnitude < NavRelease)
+                _stickKey = Key.None;
+            else if (_stickKey == Key.None && stick.magnitude > NavPress)
+                _stickKey = Mathf.Abs(stick.x) > Mathf.Abs(stick.y)
+                    ? (stick.x > 0f ? Key.RightArrow : Key.LeftArrow)
+                    : (stick.y > 0f ? Key.UpArrow : Key.DownArrow);
+
+            bool swap = Plugin.SwapHands.Value;
+            OpenXr.ControllerHand face = swap ? left : right;
+            _buttonEnter = screen && face.JumpHeld;
+            _buttonEscape = screen && face.UseHeld;
+            FlushKeys();
+        }
 
         static void SetKeys(bool enter, bool e)
         {
-            if (enter == _enterDown && e == _eDown)
+            _triggerEnter = enter;
+            _triggerE = e;
+            FlushKeys();
+        }
+
+        static void FlushKeys()
+        {
+            var keys = new System.Collections.Generic.List<Key>(4);
+            if (_triggerEnter || _buttonEnter)
+                keys.Add(Key.Enter);
+            if (_triggerE)
+                keys.Add(Key.E);
+            if (_buttonEscape)
+                keys.Add(Key.Escape);
+            if (_stickKey != Key.None)
+                keys.Add(_stickKey);
+            string signature = string.Join(",", keys);
+            if (signature == _sentKeys)
                 return;
             Keyboard keyboard = Keyboard.current;
             if (keyboard == null)
                 return;
             AllowBackgroundInput();
-            KeyboardState state;
-            if (enter && e)
-                state = new KeyboardState(Key.Enter, Key.E);
-            else if (enter)
-                state = new KeyboardState(Key.Enter);
-            else if (e)
-                state = new KeyboardState(Key.E);
-            else
-                state = new KeyboardState();
-            InputSystem.QueueStateEvent(keyboard, state);
-            _enterDown = enter;
-            _eDown = e;
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(keys.ToArray()));
+            _sentKeys = signature;
         }
 
         static void Send(Vector2 position, bool pressed)
