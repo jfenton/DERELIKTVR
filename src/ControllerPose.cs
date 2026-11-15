@@ -554,6 +554,10 @@ namespace DereliktVR
                     Call(_reload, "OnReload");
             }
 
+            // Off-hand trigger: the flashlight, which shines from that hand.
+            if (off.FirePressed && Plugin.FlashlightInHand.Value)
+                FlashlightPatch.Toggle();
+
             // The game's aim-down-sights is never triggered: its tweens move the gun mount and
             // camera, which fought the tracked gun. Two hands steady the gun physically.
 

@@ -31,7 +31,8 @@ prepares the game. Later launches are quick, and it repeats this only after game
 CONTROLS (Quest / Touch layout; other controllers map to the nearest equivalents)
 --------
 Right trigger ............. Fire
-Left grip near the barrel . Hold the gun with both hands (also aims down the sights)
+Left grip near the barrel . Hold the gun with both hands
+Left trigger .............. Flashlight on / off (it shines where your left hand points)
 Right grip at your side ... Let go to holster the gun; grip again there to draw it
 Left stick ................ Move (in the direction you are looking)
 Left stick click .......... Sprint (until you stop moving, or click again)
