@@ -48,6 +48,7 @@ namespace DereliktVR
         internal static ConfigEntry<float> ReticleScale;
         internal static ConfigEntry<bool> HudFlip;
         internal static ConfigEntry<float> IpdScale;
+        internal static ConfigEntry<bool> DevEnabled;
 
         internal static Harmony HarmonyInstance;
         static bool _started;
@@ -83,6 +84,7 @@ namespace DereliktVR
             HudWidth = Config.Bind("HUD", "Width", 0.9f, "Width of the HUD panel, in meters.");
             Reticle = Config.Bind("HUD", "Reticle", true, "Show the crosshair in the world where the gun is pointing.");
             IpdScale = Config.Bind("Graphics", "IpdScale", 1f, "Multiplies the distance between the rendered eyes. 1 uses your headset's IPD; above 1 makes the world feel smaller, below 1 larger. In game, ; lowers and ' raises it in steps of 0.05.");
+            DevEnabled = Config.Bind("Developer", "Enabled", false, "Developer tools: F10 level select, Shift+F10 unlock all player cheats (backs up saves first), F11 the game's developer cheats panel. Leave off for normal play.");
             HudFlip = Config.Bind("HUD", "FlipVertical", false, "Flip the HUD upside down, if it appears inverted.");
             ReticleScale = Config.Bind("HUD", "ReticleScale", 1f, "Size of the in-world crosshair. 1 is about the size it has on the monitor.");
 
@@ -92,6 +94,7 @@ namespace DereliktVR
             Locomotion.Apply(HarmonyInstance);
             StereoRig.Apply(HarmonyInstance);
             RasterResolution.Apply(HarmonyInstance);
+            DevTools.Apply(HarmonyInstance);
 
             // Registers VrBehaviour with Il2CppInterop's class injector and adds it to a
             // persistent hidden GameObject.
@@ -212,6 +215,7 @@ namespace DereliktVR
                 OpenXr.OpenXrControllers.SetThresholds(Plugin.TriggerPress.Value, Plugin.TriggerRelease.Value);
                 MenuPointer.Tick();
                 VrHud.Tick();
+                DevTools.Tick();
                 if (Input.GetKeyDown(KeyCode.F8))
                 {
                     HeadPosePatch.Recenter();
