@@ -29,7 +29,7 @@ namespace DereliktVR.InteropFix
     // BepInEx/cache/DereliktVR-interop, rebuilt only when the original changes, and a
     // resolver on the default load context hands them out by name. Default-context Resolving
     // runs before AppDomain.AssemblyResolve, where BepInEx probes the interop folder.
-    [PatcherPluginInfo("visuwyg.derelikt.vr.interopfix", "DERELIKT VR Interop Fix", "0.3.0")]
+    [PatcherPluginInfo("derelikt.vr.interopfix", "DERELIKT VR Interop Fix", "0.3.0")]
     public class InteropFixPatcher : BasePatcher
     {
         static readonly Dictionary<string, string> Repaired = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

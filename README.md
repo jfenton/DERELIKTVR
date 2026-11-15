@@ -129,7 +129,7 @@ Keys that change a setting save it immediately.
 
 ## Settings
 
-After the first launch, settings are in `BepInEx\config\visuwyg.derelikt.vr.cfg`. Edit it
+After the first launch, settings are in `BepInEx\config\derelikt.vr.cfg`. Edit it
 while the game is closed. Every entry is documented in the file; the useful ones:
 
 | Section | Entry | Default | What it does |

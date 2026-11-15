@@ -66,7 +66,7 @@ Keyboard:
 SETTINGS
 --------
 After the first launch, settings are in:
-  BepInEx\config\visuwyg.derelikt.vr.cfg
+  BepInEx\config\derelikt.vr.cfg
 Edit it while the game is closed. Useful entries:
   [Controllers] SwapHands ..... true for left-handed play
   [Controllers] GunPitch ...... tilt of the gun relative to the controller

@@ -13,7 +13,7 @@ namespace DereliktVR
 {
     // BepInEx 6 IL2CPP entry point. Unlike the Mono build's BaseUnityPlugin this is not a
     // MonoBehaviour, so the per-frame work lives in VrBehaviour, an injected Il2Cpp class.
-    [BepInPlugin("visuwyg.derelikt.vr", "DERELIKT VR", "0.3.0")]
+    [BepInPlugin("derelikt.vr", "DERELIKT VR", "0.3.0")]
     public class Plugin : BasePlugin
     {
         internal static ManualLogSource Logger;
@@ -90,7 +90,7 @@ namespace DereliktVR
             HudFlip = Config.Bind("HUD", "FlipVertical", false, "Flip the HUD upside down, if it appears inverted.");
             ReticleScale = Config.Bind("HUD", "ReticleScale", 1f, "Size of the in-world crosshair. 1 is about the size it has on the monitor.");
 
-            HarmonyInstance = new Harmony("visuwyg.derelikt.vr");
+            HarmonyInstance = new Harmony("derelikt.vr");
             HeadPosePatch.Apply(HarmonyInstance);
             ControllerPose.Apply(HarmonyInstance);
             Locomotion.Apply(HarmonyInstance);
