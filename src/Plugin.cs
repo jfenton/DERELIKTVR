@@ -84,7 +84,7 @@ namespace DereliktVR
             HudWidth = Config.Bind("HUD", "Width", 0.9f, "Width of the HUD panel, in meters.");
             Reticle = Config.Bind("HUD", "Reticle", true, "Show the crosshair in the world where the gun is pointing.");
             IpdScale = Config.Bind("Graphics", "IpdScale", 1f, "Multiplies the distance between the rendered eyes. 1 uses your headset's IPD; above 1 makes the world feel smaller, below 1 larger. In game, ; lowers and ' raises it in steps of 0.05.");
-            DevEnabled = Config.Bind("Developer", "Enabled", false, "Developer tools: F10 level select, Shift+F10 unlock all player cheats (backs up saves first), F11 the game's developer cheats panel. Leave off for normal play.");
+            DevEnabled = Config.Bind("Developer", "Enabled", false, "Developer tools: F10 opens the game's level select. Leave off for normal play.");
             HudFlip = Config.Bind("HUD", "FlipVertical", false, "Flip the HUD upside down, if it appears inverted.");
             ReticleScale = Config.Bind("HUD", "ReticleScale", 1f, "Size of the in-world crosshair. 1 is about the size it has on the monitor.");
 
@@ -207,10 +207,7 @@ namespace DereliktVR
 
                 OpenXr.OpenXrRuntime.LatchFrame();
 
-                // The developer cheats panel is a flat menu: show it on the floating screen,
-                // where the laser can click it.
-                bool screen = Plugin.VirtualScreen.Value && OpenXr.OpenXrRuntime.IsRunning
-                    && (!HeadPosePatch.InGameplayNow() || DevTools.PanelOpen);
+                bool screen = Plugin.VirtualScreen.Value && OpenXr.OpenXrRuntime.IsRunning && !HeadPosePatch.InGameplayNow();
                 StereoRig.ScreenMode = screen;
                 OpenXr.OpenXrRuntime.SetScreenMode(screen);
 
