@@ -6,18 +6,21 @@ namespace DereliktVR
 {
     // Ladders, VR style: a held grip anchors that hand to the ladder. However the hand moves,
     // the body moves the opposite way so the hand stays put: pull down to go up, push up to
-    // go down, move sideways to shift across the ladder (within its width). Hand over hand
-    // works, since the hand that grabbed most recently is the anchor.
+    // go down, move sideways or forward and back. Hand over hand works, since the hand that
+    // grabbed most recently is the anchor. Pulling yourself far enough off the ladder line
+    // (over a ledge at the top, back, or out past a side) lets go of the ladder there.
     //
-    // The body is moved directly with the CharacterController, so its triggers still fire and
-    // the game's own top exit happens. A slight climb input in the direction of travel keeps
-    // the game's step sounds and its bottom release working; at the bottom, pushing down
-    // hands over to the game's full climb-down so it steps you off.
+    // The body is moved directly with the CharacterController, so its collisions and
+    // triggers stay the game's. A slight climb input in the direction of travel keeps the
+    // game's step sounds; at the bottom, pushing down hands over to the game's full
+    // climb-down so it steps you off.
     static class Climbing
     {
         const float NudgeInput = 0.05f;
         const float MovingSpeed = 0.05f;
-        const float SideMargin = 0.05f;
+        // How far from the ladder line (forward or back) or past its side edge lets go.
+        const float ExitDepth = 0.3f;
+        const float ExitSide = 0.2f;
 
         static Type _playerType;
         static Type _climbingType;
@@ -32,10 +35,9 @@ namespace DereliktVR
         static bool _loggedClimb;
         static bool _loggedFailure;
 
-        const float BlockedExitTime = 0.2f;
-
         static object _climbing;
-        static float _blocked;
+        static bool _startSeeded;
+        static Vector3 _start;
         static System.Reflection.MethodInfo _exitLadder;
 
         static readonly bool[] Held = new bool[2];
@@ -102,24 +104,9 @@ namespace DereliktVR
                     return true;
                 Vector3 shift = from - to;
 
-                Vector3 normal = _normalField != null && _normalField.GetValue(climbing) is Vector3 n ? n : Vector3.zero;
-                normal.y = 0f;
-                Vector3 move = new Vector3(0f, shift.y, 0f);
-                if (normal.sqrMagnitude > 1e-4f)
-                {
-                    Vector3 across = Vector3.Cross(Vector3.up, normal.normalized);
-                    float side = Vector3.Dot(shift, across);
-                    if (_surfacePositionField != null && _surfaceWidthField != null
-                        && _surfacePositionField.GetValue(climbing) is Vector3 centre && _surfaceWidthField.GetValue(climbing) is float width)
-                    {
-                        float half = Mathf.Max(0f, width * 0.5f - SideMargin);
-                        float offset = Vector3.Dot(controller.transform.position - centre, across);
-                        side = Mathf.Clamp(offset + side, -half, half) - offset;
-                    }
-
-                    move += across * side;
-                }
-
+                // Full anchor: the body moves opposite the hand in every direction. Moving away
+                // from the ladder line, onto a ledge at the top, back off it, or out past its
+                // side, lets go of the ladder there, so you climb off by pulling yourself over.
                 float dt = Mathf.Max(Time.deltaTime, 1e-4f);
                 float vertical = shift.y / dt;
                 if (vertical < 0f && controller.isGrounded)
@@ -129,29 +116,20 @@ namespace DereliktVR
                     return true;
                 }
 
-                if (move.sqrMagnitude > 1e-8f)
-                {
-                    float before = controller.transform.position.y;
-                    controller.Move(move);
-                    float rose = controller.transform.position.y - before;
+                if (shift.sqrMagnitude > 1e-8f)
+                    controller.Move(shift);
 
-                    // Pulling up but not rising: the top of the ladder (a ledge or hatch edge).
-                    // Climb off the way the game does.
-                    if (move.y > 0.001f && rose < move.y * 0.3f)
-                        _blocked += dt;
-                    else if (move.y > 0.001f)
-                        _blocked = 0f;
-                    if (_blocked >= BlockedExitTime)
-                    {
-                        _blocked = 0f;
-                        Exit();
-                        return true;
-                    }
+                if (OffTheLadder(climbing, controller.transform.position))
+                {
+                    Exit();
+                    OpenXr.OpenXrControllers.Pulse(_hand, 0.05f, 0.5f);
+                    return true;
                 }
+
                 if (Mathf.Abs(vertical) > MovingSpeed)
                     input = new Vector2(0f, Mathf.Sign(vertical) * NudgeInput);
 
-                if (!_loggedClimb && move.sqrMagnitude > 1e-6f)
+                if (!_loggedClimb && shift.sqrMagnitude > 1e-6f)
                 {
                     _loggedClimb = true;
                     Plugin.Log.LogInfo("Grip anchors the player to the ladder.");
@@ -169,9 +147,37 @@ namespace DereliktVR
             return true;
         }
 
-        // Climb off with the game's own exit (up and over at the top). B on a ladder, where
-        // the game itself ignores jump.
-        public static bool Exit()
+        // Off the ladder line: further than ExitDepth in front of or behind where you got on,
+        // or ExitSide past either side of the ladder.
+        static bool OffTheLadder(object climbing, Vector3 position)
+        {
+            if (!_startSeeded)
+            {
+                _startSeeded = true;
+                _start = position;
+                return false;
+            }
+
+            Vector3 normal = _normalField != null && _normalField.GetValue(climbing) is Vector3 n ? n : Vector3.zero;
+            normal.y = 0f;
+            Vector3 from = position - _start;
+            from.y = 0f;
+            if (normal.sqrMagnitude < 1e-4f)
+                return from.magnitude > ExitDepth;
+            normal.Normalize();
+            if (Mathf.Abs(Vector3.Dot(from, normal)) > ExitDepth)
+                return true;
+
+            Vector3 across = Vector3.Cross(Vector3.up, normal);
+            if (_surfacePositionField != null && _surfaceWidthField != null
+                && _surfacePositionField.GetValue(climbing) is Vector3 centre && _surfaceWidthField.GetValue(climbing) is float width)
+                return Mathf.Abs(Vector3.Dot(position - centre, across)) > width * 0.5f + ExitSide;
+            return Mathf.Abs(Vector3.Dot(from, across)) > ExitDepth + ExitSide;
+        }
+
+        // Lets go of the ladder: the game's ExitLadder hands back to normal movement, so you
+        // drop onto whatever is under you.
+        static bool Exit()
         {
             if (!Active || _climbing == null)
                 return false;
@@ -208,8 +214,8 @@ namespace DereliktVR
         static void Reset()
         {
             _hand = -1;
-            _blocked = 0f;
             _climbing = null;
+            _startSeeded = false;
             Held[0] = false;
             Held[1] = false;
         }
