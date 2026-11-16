@@ -148,9 +148,9 @@ namespace DereliktVR
 
             bool swap = Plugin.SwapHands.Value;
             OpenXr.ControllerHand face = swap ? left : right;
-            _buttonEnter = screen && face.UseHeld;
+            _buttonEnter = screen && face.JumpHeld;
             _buttonE = _buttonEnter;
-            _buttonEscape = screen && face.JumpHeld;
+            _buttonEscape = screen && face.UseHeld;
             FlushKeys();
         }
 

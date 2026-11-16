@@ -115,9 +115,9 @@ equivalents.
 | Left stick click | Sprint, until you stop moving or click again |
 | Right stick left / right | Turn |
 | Right stick click | Crouch |
-| A | Use / interact / advance dialogue |
+| B | Use / interact / advance dialogue |
 | Left menu button | VR options menu |
-| B | Jump |
+| A | Jump |
 | X | Reload |
 | Y (tap) | Switch weapon |
 | Y (hold) | Flashlight on / off (shines where your left hand points) |

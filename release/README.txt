@@ -6,7 +6,7 @@ motion-controller aiming with one or two hands, controller haptics when you fire
 heavier kick for heavier guns, felt in both hands when you hold the gun two-handed), a
 holster at your side and thumbstick movement. The HUD floats in front of you and the crosshair sits where your gun points;
 with no gun drawn a dot shows where your hand points. You use things (buttons, pickups,
-terminals) by pointing the crosshair or dot at them and pressing A.
+terminals) by pointing the crosshair or dot at them and pressing B.
 Menus, inventory, pause screens and cutscenes appear on a large floating screen.
 
 Not affiliated with or endorsed by the developers of DERELIKT.
@@ -46,8 +46,8 @@ Left stick ................ Move (in the direction you are looking)
 Left stick click .......... Sprint (until you stop moving, or click again)
 Right stick left/right .... Turn
 Right stick click ......... Crouch
-A ......................... Use / interact / advance dialogue
-B ......................... Jump
+A ......................... Jump
+B ......................... Use / interact / advance dialogue
 Y (tap) ................... Switch weapon
 Y (hold) .................. Flashlight on / off (it shines where your left hand points)
 X ......................... Reload
