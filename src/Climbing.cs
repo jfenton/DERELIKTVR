@@ -32,6 +32,12 @@ namespace DereliktVR
         static bool _loggedClimb;
         static bool _loggedFailure;
 
+        const float BlockedExitTime = 0.2f;
+
+        static object _climbing;
+        static float _blocked;
+        static System.Reflection.MethodInfo _exitLadder;
+
         static readonly bool[] Held = new bool[2];
         static int _hand = -1;
         static Vector3 _anchorRaw;
@@ -56,6 +62,7 @@ namespace DereliktVR
             if (!Active)
                 Reset();
             Active = true;
+            _climbing = climbing;
 
             // Most recent grab wins; letting go of it falls back to a hand still holding on.
             Grab(0, left);
@@ -123,7 +130,24 @@ namespace DereliktVR
                 }
 
                 if (move.sqrMagnitude > 1e-8f)
+                {
+                    float before = controller.transform.position.y;
                     controller.Move(move);
+                    float rose = controller.transform.position.y - before;
+
+                    // Pulling up but not rising: the top of the ladder (a ledge or hatch edge).
+                    // Climb off the way the game does.
+                    if (move.y > 0.001f && rose < move.y * 0.3f)
+                        _blocked += dt;
+                    else if (move.y > 0.001f)
+                        _blocked = 0f;
+                    if (_blocked >= BlockedExitTime)
+                    {
+                        _blocked = 0f;
+                        Exit();
+                        return true;
+                    }
+                }
                 if (Mathf.Abs(vertical) > MovingSpeed)
                     input = new Vector2(0f, Mathf.Sign(vertical) * NudgeInput);
 
@@ -145,6 +169,29 @@ namespace DereliktVR
             return true;
         }
 
+        // Climb off with the game's own exit (up and over at the top). B on a ladder, where
+        // the game itself ignores jump.
+        public static bool Exit()
+        {
+            if (!Active || _climbing == null)
+                return false;
+            try
+            {
+                if (_exitLadder == null)
+                    _exitLadder = HarmonyLib.AccessTools.Method(_climbingType, "ExitLadder");
+                if (_exitLadder == null)
+                    return false;
+                _exitLadder.Invoke(_climbing, null);
+                Plugin.Log.LogInfo("Climbed off the ladder.");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("ExitLadder failed: " + ex.Message);
+                return false;
+            }
+        }
+
         static void Grab(int index, OpenXr.ControllerHand hand)
         {
             bool held = hand.SqueezeHeld && hand.GripValid;
@@ -161,6 +208,8 @@ namespace DereliktVR
         static void Reset()
         {
             _hand = -1;
+            _blocked = 0f;
+            _climbing = null;
             Held[0] = false;
             Held[1] = false;
         }

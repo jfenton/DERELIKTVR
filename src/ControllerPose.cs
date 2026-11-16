@@ -273,6 +273,7 @@ namespace DereliktVR
                 UpdateReticle(driving);
                 UpdateHolsterVisibility();
                 SuppressSwitchFlash();
+                DisableGunColliders();
             }
             catch (Exception ex)
             {
@@ -1129,6 +1130,40 @@ namespace DereliktVR
                 if (particles[i] != null && particles[i].isPlaying)
                     particles[i].Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             }
+        }
+
+        // The tracked gun goes wherever the hand does, through walls and props. Any solid
+        // collider on it would shove physics objects about, so solid colliders on the held
+        // weapon are switched off. Trigger colliders are left alone, and so is anything on the
+        // player's own CharacterController. Rechecked on each switch and once a second, since
+        // weapons can be swapped in or rebuilt.
+        static IntPtr _colliderWeapon;
+        static float _colliderCheckAt;
+
+        static void DisableGunColliders()
+        {
+            object weapon = CurrentWeapon();
+            if (!(weapon is Component gun))
+                return;
+            float now = Time.unscaledTime;
+            if (gun.Pointer == _colliderWeapon && now < _colliderCheckAt)
+                return;
+            _colliderWeapon = gun.Pointer;
+            _colliderCheckAt = now + 1f;
+
+            var colliders = gun.GetComponentsInChildren<Collider>(true);
+            int disabled = 0;
+            for (int i = 0; i < colliders.Length; i++)
+            {
+                Collider collider = colliders[i];
+                if (collider == null || !collider.enabled || collider.isTrigger || collider.TryCast<CharacterController>() != null)
+                    continue;
+                collider.enabled = false;
+                disabled++;
+            }
+
+            if (disabled > 0)
+                Plugin.Log.LogInfo("Disabled " + disabled + " solid collider(s) on " + gun.name + ".");
         }
 
         static bool IsOneHandOnly(string name)

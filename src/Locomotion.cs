@@ -163,7 +163,7 @@ namespace DereliktVR
         static void JumpAndSprint(object input, bool jump, bool sprintClick, Vector2 moveStick)
         {
             object receiver = _receiverField != null ? _receiverField.GetValue(input) : null;
-            if (jump && !_jumpHeld)
+            if (jump && !_jumpHeld && !Climbing.Exit())
                 Invoke(receiver, ref _onJump, "OnJump");
             _jumpHeld = jump;
 
