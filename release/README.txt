@@ -35,9 +35,10 @@ CONTROLS (Quest / Touch layout; other controllers map to the nearest equivalents
 --------
 Right trigger ............. Fire
 Left grip near the barrel . Hold the gun with both hands
-Left trigger .............. Flashlight on / off (it shines where your left hand points)
 Right grip at your side ... Let go to holster the gun (it hangs on your hip); grip
                             again there to draw it
+Either grip on a ladder ... Grab and pull down to climb up, hand over hand; push up to
+                            climb down
 Left stick ................ Move (in the direction you are looking)
 Left stick click .......... Sprint (until you stop moving, or click again)
 Right stick left/right .... Turn
@@ -45,7 +46,8 @@ Right stick up/down ....... Next / previous weapon
 Right stick click ......... Crouch
 A ......................... Use / interact / advance dialogue
 B ......................... Jump
-Y ......................... Next weapon
+Y (tap) ................... Switch weapon
+Y (hold) .................. Flashlight on / off (it shines where your left hand points)
 X ......................... Reload
 Left menu button .......... VR options menu
 

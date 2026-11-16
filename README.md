@@ -51,7 +51,9 @@ game's files.
   holster and raise sounds.
 - Controller haptics on firing (stronger for heavier guns, and on the steadying hand when
   two-handed) and for the game's own haptic events.
-- The flashlight shines from the left hand and the left trigger switches it on and off.
+- The flashlight shines from the left hand; hold Y to switch it on and off.
+- Ladders climb VR style: grab with either grip and pull yourself up hand over hand (push
+  to climb down). The stick still climbs too.
 
 **Movement**
 - Thumbstick movement in the direction you look, smooth or snap turning, sprint, crouch
@@ -104,8 +106,8 @@ equivalents.
 |---|---|
 | Right trigger | Fire |
 | Left grip near the barrel | Hold the gun with both hands |
-| Left trigger | Flashlight on / off (shines where your left hand points) |
 | Right grip at your side | Let go to holster the gun; grip again there to draw it |
+| Either grip on a ladder | Grab and pull down to climb up, push up to climb down |
 | Left stick | Move, in the direction you are looking |
 | Left stick click | Sprint, until you stop moving or click again |
 | Right stick left / right | Turn |
@@ -115,7 +117,8 @@ equivalents.
 | Left menu button | VR options menu |
 | B | Jump |
 | X | Reload |
-| Y | Next weapon |
+| Y (tap) | Switch weapon |
+| Y (hold) | Flashlight on / off (shines where your left hand points) |
 
 **Menus and the floating screen:** point a controller at the screen and pull the trigger
 to click there (it also presses E, which loading screens wait for). Pulling the trigger

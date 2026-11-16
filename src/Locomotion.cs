@@ -77,8 +77,11 @@ namespace DereliktVR
                 OpenXr.ControllerHand move = gunStickMoves ? gunHand : offHand;
                 OpenXr.ControllerHand turn = gunStickMoves ? offHand : gunHand;
 
+                Transform body = Body();
                 if (StereoRig.ScreenMode)
                     StopInjecting(__instance);
+                else if (Climbing.Update(_player, body, left, right, move.Stick, out Vector2 climb))
+                    Inject(__instance, climb);
                 else
                     Move(__instance, move.Stick);
                 Turn(turn.Stick.x);
@@ -115,6 +118,19 @@ namespace DereliktVR
                 _loggedMove = true;
                 Plugin.Log.LogInfo("Thumbstick is driving movement.");
             }
+        }
+
+        // A movement vector as-is, not turned by the head: on a ladder forward is up.
+        static void Inject(object input, Vector2 vector)
+        {
+            if (vector.sqrMagnitude < 1e-6f)
+            {
+                StopInjecting(input);
+                return;
+            }
+
+            _movementField.SetValue(input, vector);
+            _injecting = true;
         }
 
         // Use and crouch go to the game's current control receiver, the same path as the

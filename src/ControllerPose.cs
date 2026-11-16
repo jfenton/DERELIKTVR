@@ -536,6 +536,7 @@ namespace DereliktVR
             OpenXr.OpenXrControllers.ConsumeEdges();
             if (_player == null || !HeadPosePatch.AllowsTracking(_player) || VrOptions.IsOpen)
             {
+                HoldWeaponButtons(dominant, off);
                 if (_firing)
                 {
                     Call(_fireOff, "OnFireOff");
@@ -550,10 +551,13 @@ namespace DereliktVR
             // After a draw the hand has to come up out of the hip zone before letting go there
             // holsters again; otherwise releasing the grip while still raising the gun put it
             // straight back.
+            // On a ladder the grips climb (Climbing), so they neither holster nor draw.
             bool atHip = AtHip(dominant);
             if (!atHip)
                 _holsterArmed = true;
-            if (!_holstered && _holsterArmed && dominant.AimReleased && atHip)
+            if (Climbing.Active)
+                _holsterArmed = false;
+            else if (!_holstered && _holsterArmed && dominant.AimReleased && atHip)
                 Holster(swap ? 0 : 1);
             else if (_holstered && dominant.AimPressed && atHip)
                 Draw(swap ? 0 : 1);
@@ -570,10 +574,6 @@ namespace DereliktVR
                     Call(_reload, "OnReload");
             }
 
-            // Off-hand trigger: the flashlight, which shines from that hand.
-            if (off.FirePressed && Plugin.FlashlightInHand.Value)
-                FlashlightPatch.Toggle();
-
             // The game's aim-down-sights is never triggered: its tweens move the gun mount and
             // camera, which fought the tracked gun. Two hands steady the gun physically.
 
@@ -584,10 +584,50 @@ namespace DereliktVR
             }
             // Only the turning stick flicks weapons: the movement stick's vertical axis is walking.
             OpenXr.ControllerHand turning = Plugin.RightStickMove.Value ? off : dominant;
-            if (dominant.WeaponPressed || turning.StickNext)
+            if (WeaponButton(0, dominant.WeaponHeld, swap ? 0 : 1) || turning.StickNext)
                 Call(_next, "OnNextWeapon");
-            if (off.WeaponPressed || turning.StickPrevious)
+            if (WeaponButton(1, off.WeaponHeld, swap ? 1 : 0) || turning.StickPrevious)
                 Call(_previous, "OnPreviousWeapon");
+        }
+
+        // The weapon button (left Y on Touch): a tap switches weapon on release; holding it
+        // toggles the flashlight once the hold is long enough, with a tick in that hand.
+        const float FlashlightHold = 0.4f;
+        static readonly bool[] _weaponDown = new bool[2];
+        static readonly bool[] _weaponUsed = new bool[2];
+        static readonly float[] _weaponDownAt = new float[2];
+
+        static bool WeaponButton(int slot, bool held, int hand)
+        {
+            bool tap = false;
+            float now = Time.unscaledTime;
+            if (held && !_weaponDown[slot])
+            {
+                _weaponDownAt[slot] = now;
+                _weaponUsed[slot] = false;
+            }
+            else if (held && !_weaponUsed[slot] && now - _weaponDownAt[slot] >= FlashlightHold)
+            {
+                _weaponUsed[slot] = true;
+                FlashlightPatch.Toggle();
+                OpenXr.OpenXrControllers.Pulse(hand, 0.03f, 0.3f);
+            }
+            else if (!held && _weaponDown[slot] && !_weaponUsed[slot])
+            {
+                tap = true;
+            }
+
+            _weaponDown[slot] = held;
+            return tap;
+        }
+
+        // While input is ignored a held weapon button must not count as a tap on release.
+        static void HoldWeaponButtons(OpenXr.ControllerHand dominant, OpenXr.ControllerHand off)
+        {
+            _weaponDown[0] = dominant.WeaponHeld;
+            _weaponDown[1] = off.WeaponHeld;
+            _weaponUsed[0] = true;
+            _weaponUsed[1] = true;
         }
 
         // The controller is well below the headset: hanging at your side or on your hip.
@@ -732,7 +772,7 @@ namespace DereliktVR
             // hand towards the off hand, keeping the gun hand's roll.
             bool twoHanded = false;
             int offIndex = 1 - dominantIndex;
-            if (!_holstered && weaponName != null && !IsOneHandOnly(weaponName) && off.SqueezeHeld && _smoothValid[offIndex]
+            if (!_holstered && !Climbing.Active && weaponName != null && !IsOneHandOnly(weaponName) && off.SqueezeHeld && _smoothValid[offIndex]
                 && Map(_smoothPosition[offIndex], _smoothRotation[offIndex], body, out Vector3 offPosition, out _))
             {
                 Vector3 direction = offPosition - gripPosition;

@@ -22,6 +22,7 @@ namespace DereliktVR.OpenXr
         public bool AimReleased;
         public bool ReloadPressed;
         public bool WeaponPressed;
+        public bool WeaponHeld;
         public bool StickNext;
         public bool StickPrevious;
         public Vector2 Stick;
@@ -432,6 +433,7 @@ namespace DereliktVR.OpenXr
             bool weapon = ReadBool(session, _weapon, handPath, out weaponActive);
             if (weaponActive)
                 Rising(ref tracker.WeaponHeld, weapon, ref hand.WeaponPressed);
+            hand.WeaponHeld = weaponActive && tracker.WeaponHeld;
 
             // Held levels, not edges: Locomotion edge-detects these on the Unity side, so
             // they do not depend on ConsumeEdges running after the weapon code.
