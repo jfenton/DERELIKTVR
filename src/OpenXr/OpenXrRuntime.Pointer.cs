@@ -28,20 +28,30 @@ namespace DereliktVR.OpenXr
             public PointerHit Right;
         }
 
-        // Pixellated beam: a checker of two yellows in square "pixels" of a fixed world size,
-        // two pixels wide. The texture holds the longest beam; each frame the quad shows only
+        // Pixellated beam in the colours of the DERELIKT title: warm gold at the hand fading to
+        // pale cream along the beam, in square "pixels" of a fixed world size. The PS1 look is
+        // baked into the texture the way the console drew it: 15-bit colour (5 bits a channel)
+        // with its 4x4 ordered dither. A two-core-pixel beam with a stepped, translucent glow
+        // pixel each side. The texture holds the longest beam; each frame the quad shows only
         // the length it needs, from the hand end, so the pixels never stretch.
         const float BeamPixel = 0.003f;
-        const int BeamPixelsAcross = 2;
+        const int BeamCorePixels = 2;
+        const int BeamGlowPixels = 2;
+        const int BeamPixelsAcross = BeamCorePixels + 2 * BeamGlowPixels;
         const float BeamWidth = BeamPixel * BeamPixelsAcross;
+        const float BeamGradientLength = 2.5f;
         const float BeamMissLength = 1.5f;
         const int BeamTexelsPerPixel = 6;
         const float BeamMaxLength = 8f;
         const uint BeamTextureWidth = BeamPixelsAcross * BeamTexelsPerPixel;
         static readonly uint BeamTextureHeight = (uint)(Mathf.CeilToInt(BeamMaxLength / BeamPixel) * BeamTexelsPerPixel);
-        // sRGB-encoded bytes (the swapchain is sRGB): bright and darker yellow.
-        static readonly byte[] BeamLight = { 255, 214, 0, 255 };
-        static readonly byte[] BeamDark = { 196, 140, 0, 255 };
+        // sRGB colours taken from the title text: gold (left letters) to cream (right).
+        static readonly Color32 BeamGold = new Color32(200, 164, 96, 255);
+        static readonly Color32 BeamCream = new Color32(240, 232, 210, 255);
+        // Glow opacity by pixel distance from the core: nearest first.
+        static readonly float[] BeamGlowAlpha = { 0.32f, 0.1f };
+        // The PlayStation's dither matrix, added before truncating to 5 bits.
+        static readonly int[] PsxDither = { -4, 0, -3, 1, 2, -2, 3, -1, -3, 1, -4, 0, 3, -1, 2, -2 };
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         delegate void UpdateSubresourceDelegate(IntPtr self, IntPtr resource, uint subresource, IntPtr box, IntPtr data, uint rowPitch, uint depthPitch);
@@ -223,28 +233,51 @@ namespace DereliktVR.OpenXr
             return true;
         }
 
-        // Checker of square pixels, BeamTexelsPerPixel texels each, row by row.
+        // Gradient, dither and glow per beam pixel, BeamTexelsPerPixel texels each, row by
+        // row. Row 0 is the far end; the bottom row is at the hand. Premultiplied alpha.
         static IntPtr BeamPattern(out uint rowPitch)
         {
             int width = (int)BeamTextureWidth;
             int height = (int)BeamTextureHeight;
+            int pixelsLong = height / BeamTexelsPerPixel;
             rowPitch = (uint)(width * 4);
             var row = new byte[width * 4];
+            var colours = new byte[BeamPixelsAcross * 4];
             IntPtr data = Marshal.AllocHGlobal(width * height * 4);
-            for (int y = 0; y < height; y++)
+            for (int pixelY = 0; pixelY < pixelsLong; pixelY++)
             {
-                int pixelY = y / BeamTexelsPerPixel;
-                for (int x = 0; x < width; x++)
+                float distance = (pixelsLong - 1 - pixelY) * BeamPixel;
+                float t = Mathf.Clamp01(distance / BeamGradientLength);
+                for (int pixelX = 0; pixelX < BeamPixelsAcross; pixelX++)
                 {
-                    int pixelX = x / BeamTexelsPerPixel;
-                    byte[] colour = ((pixelX + pixelY) & 1) == 0 ? BeamLight : BeamDark;
-                    Buffer.BlockCopy(colour, 0, row, x * 4, 4);
+                    int fromCore = pixelX < BeamGlowPixels ? BeamGlowPixels - pixelX
+                        : pixelX >= BeamGlowPixels + BeamCorePixels ? pixelX - (BeamGlowPixels + BeamCorePixels) + 1 : 0;
+                    float alpha = fromCore == 0 ? 1f : BeamGlowAlpha[Mathf.Min(fromCore, BeamGlowAlpha.Length) - 1];
+                    int dither = PsxDither[(pixelY & 3) * 4 + (pixelX & 3)];
+                    for (int c = 0; c < 3; c++)
+                    {
+                        float srgb = Mathf.Lerp(Channel(BeamGold, c), Channel(BeamCream, c), t);
+                        int quantised = Mathf.Clamp(Mathf.RoundToInt(srgb) + dither, 0, 255) & 0xF8;
+                        // Premultiply in linear light, then back to sRGB bytes.
+                        float linear = Mathf.GammaToLinearSpace(quantised / 255f) * alpha;
+                        colours[pixelX * 4 + c] = (byte)Mathf.Clamp(Mathf.RoundToInt(Mathf.LinearToGammaSpace(linear) * 255f), 0, 255);
+                    }
+
+                    colours[pixelX * 4 + 3] = (byte)Mathf.RoundToInt(alpha * 255f);
                 }
 
-                Marshal.Copy(row, 0, data + y * width * 4, row.Length);
+                for (int x = 0; x < width; x++)
+                    Buffer.BlockCopy(colours, (x / BeamTexelsPerPixel) * 4, row, x * 4, 4);
+                for (int y = pixelY * BeamTexelsPerPixel; y < (pixelY + 1) * BeamTexelsPerPixel; y++)
+                    Marshal.Copy(row, 0, data + y * width * 4, row.Length);
             }
 
             return data;
+        }
+
+        static float Channel(Color32 colour, int index)
+        {
+            return index == 0 ? colour.r : index == 1 ? colour.g : colour.b;
         }
 
         static void DestroyBeam()
@@ -270,7 +303,7 @@ namespace DereliktVR.OpenXr
                 layers.Add(new OpenXrBindings.XrCompositionLayerQuad
                 {
                     Type = OpenXrBindings.XrStructureType.CompositionLayerQuad,
-                    LayerFlags = 0,
+                    LayerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
                     Space = localSpace,
                     EyeVisibility = 0,
                     SubImage = new OpenXrBindings.XrSwapchainSubImage
