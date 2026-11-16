@@ -120,6 +120,7 @@ namespace DereliktVR
                 // holds the gun, so the lowering is skipped while it is driving.
                 foreach (string lower in new[] { "StartLookingAtNpc", "StopLookingAtNpc", "LowerWeapon", "RaiseWeapon" })
                     Patch(harmony, _weaponsType, lower, nameof(SkipCameraMotion), null);
+                Patch(harmony, _weaponsType, "SwitchToWeaponWithIndex", null, nameof(SwitchPostfix));
                 Patch(harmony, _weaponsType, "AimOn", null, nameof(AimPostfix));
                 Patch(harmony, _weaponsType, "AimOff", null, nameof(AimPostfix));
                 if (sway != null)
@@ -279,6 +280,11 @@ namespace DereliktVR
                 UpdateHolsterVisibility();
                 SuppressSwitchFlash();
                 DisableGunColliders();
+                if (Time.unscaledTime >= _muzzleCheckAt)
+                {
+                    _muzzleCheckAt = Time.unscaledTime + 1f;
+                    QuietMuzzleFlashes();
+                }
             }
             catch (Exception ex)
             {
@@ -1114,6 +1120,67 @@ namespace DereliktVR
         const float SwitchFlashWindow = 0.4f;
         static IntPtr _flashWeapon;
         static float _switchedAt = -10f;
+
+        // Switching weapons runs a sequence that lowers the old gun and raises the new one,
+        // moving the gun away from the hand mid-switch. In the hand it is finished at once,
+        // callbacks included, so the swap (and its sounds) happens straight away.
+        static MemberRef _switchSequenceField;
+        static bool _loggedSwitch;
+
+        static void SwitchPostfix(object __instance)
+        {
+            try
+            {
+                Remember(__instance);
+                if (!Driving())
+                    return;
+                if (_switchSequenceField == null)
+                    _switchSequenceField = Il2.Field(_weaponsType, "_switchWeaponSequence");
+                if (!(_switchSequenceField?.GetValue(__instance) is DG.Tweening.Tween sequence))
+                    return;
+                if (!DG.Tweening.TweenExtensions.IsActive(sequence))
+                    return;
+                DG.Tweening.TweenExtensions.Complete(sequence, true);
+                QuietMuzzleFlashes();
+                if (!_loggedSwitch)
+                {
+                    _loggedSwitch = true;
+                    Plugin.Log.LogInfo("Weapon switches complete instantly in the hand.");
+                }
+            }
+            catch (Exception ex)
+            {
+                Warn("Weapon switch finish failed: " + ex.Message);
+            }
+        }
+
+        // The muzzle-flash particles play on awake, so switching a gun on flashed it. Firing
+        // plays them explicitly, so play-on-awake is turned off on every gun's muzzle flash.
+        static MemberRef _weaponListField;
+        static float _muzzleCheckAt;
+
+        static void QuietMuzzleFlashes()
+        {
+            if (_weapons == null)
+                return;
+            if (_weaponListField == null)
+                _weaponListField = Il2.Field(_weaponsType, "weapons");
+            if (!(_weaponListField?.GetValue(_weapons) is Il2CppSystem.Collections.Generic.List<global::Weapons.Weapon> list))
+                return;
+            for (int i = 0; i < list.Count; i++)
+            {
+                global::Weapons.RangeWeapon range = list[i] != null ? list[i].TryCast<global::Weapons.RangeWeapon>() : null;
+                ParticleSystem flash = range != null ? range.muzzleFlash : null;
+                if (flash == null)
+                    continue;
+                var systems = flash.GetComponentsInChildren<ParticleSystem>(true);
+                for (int j = 0; j < systems.Length; j++)
+                {
+                    if (systems[j] != null && systems[j].playOnAwake)
+                        systems[j].playOnAwake = false;
+                }
+            }
+        }
 
         static void SuppressSwitchFlash()
         {
