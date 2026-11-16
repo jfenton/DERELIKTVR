@@ -37,8 +37,9 @@ Right trigger ............. Fire
 Left grip near the barrel . Hold the gun with both hands
 Right grip at your side ... Let go to holster the gun (it hangs on your hip); grip
                             again there to draw it
-Either grip on a ladder ... Grab and pull down to climb up, hand over hand; push up to
-                            climb down
+Either grip on a ladder ... Anchors that hand to the ladder: pull down to climb up,
+                            push up to climb down, move sideways to shift across;
+                            climb hand over hand
 Left stick ................ Move (in the direction you are looking)
 Left stick click .......... Sprint (until you stop moving, or click again)
 Right stick left/right .... Turn

@@ -80,7 +80,7 @@ namespace DereliktVR
                 Transform body = Body();
                 if (StereoRig.ScreenMode)
                     StopInjecting(__instance);
-                else if (Climbing.Update(_player, body, left, right, move.Stick, out Vector2 climb))
+                else if (Climbing.Update(_player, body != null ? _characterField.GetValue(_player) as Component : null, left, right, move.Stick, out Vector2 climb))
                     Inject(__instance, climb);
                 else
                     Move(__instance, move.Stick);

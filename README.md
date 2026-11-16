@@ -52,8 +52,9 @@ game's files.
 - Controller haptics on firing (stronger for heavier guns, and on the steadying hand when
   two-handed) and for the game's own haptic events.
 - The flashlight shines from the left hand; hold Y to switch it on and off.
-- Ladders climb VR style: grab with either grip and pull yourself up hand over hand (push
-  to climb down). The stick still climbs too.
+- Ladders climb VR style: a held grip anchors your hand to the ladder, so pulling down
+  lifts you, pushing up lowers you and moving sideways shifts you across the ladder. Climb
+  hand over hand. The stick still climbs too.
 
 **Movement**
 - Thumbstick movement in the direction you look, smooth or snap turning, sprint, crouch
@@ -107,7 +108,7 @@ equivalents.
 | Right trigger | Fire |
 | Left grip near the barrel | Hold the gun with both hands |
 | Right grip at your side | Let go to holster the gun; grip again there to draw it |
-| Either grip on a ladder | Grab and pull down to climb up, push up to climb down |
+| Either grip on a ladder | Anchors that hand to the ladder: pull down to climb up, push up to climb down, move sideways to shift across |
 | Left stick | Move, in the direction you are looking |
 | Left stick click | Sprint, until you stop moving or click again |
 | Right stick left / right | Turn |
