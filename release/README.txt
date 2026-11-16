@@ -40,7 +40,8 @@ Right grip at your side ... Let go to holster the gun (it hangs on your hip); gr
 Either grip on a ladder ... Anchors that hand to the ladder: pull down to climb up,
                             push up to climb down, move sideways to shift across;
                             climb hand over hand. To get off, pull yourself
-                            over the ledge at the top, or off to the side
+                            over the ledge at the top, or off to the side. Grip
+                            a ladder you have used to climb back on
 Left stick ................ Move (in the direction you are looking)
 Left stick click .......... Sprint (until you stop moving, or click again)
 Right stick left/right .... Turn

@@ -55,7 +55,8 @@ game's files.
 - Ladders climb VR style: a held grip anchors your hand to the ladder, so pulling down
   lifts you, pushing up lowers you and moving sideways shifts you across the ladder. Climb
   hand over hand. To get off, pull yourself over the ledge at the top (or away from the
-  ladder, or out past its side) and you let go there. The stick still climbs too.
+  ladder, or out past its side) and you let go there. Grip the ladder again to climb back
+  on. The stick still climbs too.
 
 **Movement**
 - Thumbstick movement in the direction you look, smooth or snap turning, sprint, crouch

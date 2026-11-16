@@ -96,6 +96,7 @@ namespace DereliktVR
             HeadPosePatch.Apply(HarmonyInstance);
             ControllerPose.Apply(HarmonyInstance);
             Locomotion.Apply(HarmonyInstance);
+            Climbing.Apply(HarmonyInstance);
             StereoRig.Apply(HarmonyInstance);
             RasterResolution.Apply(HarmonyInstance);
             DevTools.Apply(HarmonyInstance);

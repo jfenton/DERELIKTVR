@@ -44,6 +44,114 @@ namespace DereliktVR
         static int _hand = -1;
         static Vector3 _anchorRaw;
 
+        // The last ladder the game put the player on, so a grip near it can climb back on.
+        static Transform _ladder;
+        static float _ladderWidth;
+        static float _ladderBottom;
+        static MemberRef _regularField;
+        static System.Reflection.MethodInfo _startAscending;
+        static readonly bool[] MountHeld = new bool[2];
+        const float MountReach = 0.35f;
+
+        public static void Apply(HarmonyLib.Harmony harmony)
+        {
+            Type type = Il2.FindType("Player.PlayerMovementClimbing");
+            var prefix = new HarmonyLib.HarmonyMethod(typeof(Climbing), nameof(StartPrefix));
+            int patched = 0;
+            foreach (string name in new[] { "StartAscending", "StartDescending" })
+            {
+                System.Reflection.MethodInfo method = type != null ? HarmonyLib.AccessTools.Method(type, name) : null;
+                if (method == null)
+                    continue;
+                harmony.Patch(method, prefix: prefix);
+                patched++;
+            }
+
+            if (patched == 0)
+                Plugin.Log.LogWarning("Ladder start methods were not found. Gripping a ladder from the ground is disabled.");
+        }
+
+        static void StartPrefix(Transform climbableTransform, float surfaceWidth, float bottomLimit)
+        {
+            _ladder = climbableTransform;
+            _ladderWidth = surfaceWidth;
+            _ladderBottom = bottomLimit;
+        }
+
+        // Off the ladder (fallen or let go), a fresh grip with that hand on the last ladder
+        // puts you back on it, the way the game itself starts a climb.
+        static void Mount(object player, OpenXr.ControllerHand left, OpenXr.ControllerHand right)
+        {
+            bool leftNew = left.SqueezeHeld && !MountHeld[0];
+            bool rightNew = right.SqueezeHeld && !MountHeld[1];
+            MountHeld[0] = left.SqueezeHeld;
+            MountHeld[1] = right.SqueezeHeld;
+            if (!leftNew && !rightNew || _ladder == null || player == null || !Plugin.Enabled.Value)
+                return;
+
+            try
+            {
+                if (_regularField == null)
+                    _regularField = Il2.Field(_playerType, "_playerMovementRegular");
+                object current = _currentField?.GetValue(player);
+                object regular = _regularField?.GetValue(player);
+                if (!(current is Il2CppObjectBase c) || !(regular is Il2CppObjectBase r) || c.Pointer != r.Pointer)
+                    return;
+
+                OpenXr.ControllerHand hand = rightNew ? right : left;
+                if (!hand.GripValid || !HeadPosePatch.TryMapTracked(hand.GripPosition, Quaternion.identity, out Vector3 world, out _))
+                    return;
+                if (!NearLadder(world))
+                    return;
+
+                object climbing = Il2.As(_climbingField.GetValue(player), _climbingType);
+                if (climbing == null)
+                    return;
+                if (_startAscending == null)
+                    _startAscending = HarmonyLib.AccessTools.Method(_climbingType, "StartAscending");
+                if (_startAscending == null)
+                    return;
+                _startAscending.Invoke(climbing, new object[] { _ladder, _ladderWidth, _ladderBottom, false });
+
+                // If starting the climb did not switch the player over, switch it here.
+                if (!(_currentField.GetValue(player) is Il2CppObjectBase now) || now.Pointer != ((Il2CppObjectBase)climbing).Pointer)
+                {
+                    Il2.Field(_playerType, "_previousPlayerMovement")?.SetValue(player, current);
+                    _currentField.SetValue(player, _climbingField.GetValue(player));
+                    Plugin.Log.LogInfo("Gripped back onto the ladder (movement switched by the mod).");
+                }
+                else
+                {
+                    Plugin.Log.LogInfo("Gripped back onto the ladder.");
+                }
+
+                OpenXr.OpenXrControllers.Pulse(rightNew ? 1 : 0, 0.03f, 0.35f);
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogWarning("Gripping onto the ladder failed: " + ex.Message);
+            }
+        }
+
+        // Within reach of the ladder: inside its collider's bounds grown by MountReach, or
+        // failing a collider, within a metre of it sideways.
+        static bool NearLadder(Vector3 hand)
+        {
+            Collider collider = _ladder.GetComponent<Collider>();
+            if (collider == null)
+                collider = _ladder.GetComponentInChildren<Collider>();
+            if (collider != null)
+            {
+                Bounds bounds = collider.bounds;
+                bounds.Expand(MountReach * 2f);
+                return bounds.Contains(hand);
+            }
+
+            Vector3 offset = hand - _ladder.position;
+            offset.y = 0f;
+            return offset.magnitude < Mathf.Max(1f, _ladderWidth);
+        }
+
         // On a ladder this frame.
         public static bool Active { get; private set; }
 
@@ -58,6 +166,7 @@ namespace DereliktVR
                 if (Active)
                     Reset();
                 Active = false;
+                Mount(player, left, right);
                 return false;
             }
 
@@ -213,6 +322,8 @@ namespace DereliktVR
 
         static void Reset()
         {
+            MountHeld[0] = true;
+            MountHeld[1] = true;
             _hand = -1;
             _climbing = null;
             _startSeeded = false;
