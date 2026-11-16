@@ -115,6 +115,11 @@ namespace DereliktVR
                 Patch(harmony, _weaponsType, "LateUpdate", null, nameof(LatePrefix));
                 Patch(harmony, _weaponsType, "HandleVerticalAngle", nameof(SkipCameraMotion), null);
                 Patch(harmony, _weaponsType, "UpdateWeaponBob", nameof(SkipCameraMotion), null);
+                // Looking at an NPC or something usable lowers the gun with a tween on the
+                // weapon root, which fought the tracked pose and made the gun jitter. The hand
+                // holds the gun, so the lowering is skipped while it is driving.
+                foreach (string lower in new[] { "StartLookingAtNpc", "StopLookingAtNpc", "LowerWeapon", "RaiseWeapon" })
+                    Patch(harmony, _weaponsType, lower, nameof(SkipCameraMotion), null);
                 Patch(harmony, _weaponsType, "AimOn", null, nameof(AimPostfix));
                 Patch(harmony, _weaponsType, "AimOff", null, nameof(AimPostfix));
                 if (sway != null)
