@@ -114,7 +114,6 @@ equivalents.
 | Left stick | Move, in the direction you are looking |
 | Left stick click | Sprint, until you stop moving or click again |
 | Right stick left / right | Turn |
-| Right stick up / down | Next / previous weapon |
 | Right stick click | Crouch |
 | A | Use / interact / advance dialogue |
 | Left menu button | VR options menu |

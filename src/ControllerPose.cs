@@ -583,11 +583,10 @@ namespace DereliktVR
                 Call(_fireOff, "OnFireOff");
                 _firing = false;
             }
-            // Only the turning stick flicks weapons: the movement stick's vertical axis is walking.
-            OpenXr.ControllerHand turning = Plugin.RightStickMove.Value ? off : dominant;
-            if (WeaponButton(0, dominant.WeaponHeld, swap ? 0 : 1) || turning.StickNext)
+            // Weapons switch only from the weapon button; stick flicks do not switch.
+            if (WeaponButton(0, dominant.WeaponHeld, swap ? 0 : 1))
                 Call(_next, "OnNextWeapon");
-            if (WeaponButton(1, off.WeaponHeld, swap ? 1 : 0) || turning.StickPrevious)
+            if (WeaponButton(1, off.WeaponHeld, swap ? 1 : 0))
                 Call(_previous, "OnPreviousWeapon");
         }
 

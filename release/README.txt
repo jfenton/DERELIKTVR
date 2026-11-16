@@ -45,7 +45,6 @@ Either grip on a ladder ... Anchors that hand to the ladder: pull down to climb 
 Left stick ................ Move (in the direction you are looking)
 Left stick click .......... Sprint (until you stop moving, or click again)
 Right stick left/right .... Turn
-Right stick up/down ....... Next / previous weapon
 Right stick click ......... Crouch
 A ......................... Use / interact / advance dialogue
 B ......................... Jump
