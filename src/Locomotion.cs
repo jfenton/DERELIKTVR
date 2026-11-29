@@ -57,10 +57,21 @@ namespace DereliktVR
             Plugin.Log.LogInfo("Patched thumbstick locomotion.");
         }
 
+        // Class name of the game's current control receiver (the player, or a UI panel that
+        // has taken over input, such as a video call), as of the last InputFeature update.
+        public static string ReceiverClass { get; private set; }
+
         static void UpdatePrefix(object __instance)
         {
             try
             {
+                Tutorial.Remember(__instance);
+                object current = _receiverField != null ? _receiverField.GetValue(__instance) : null;
+                string receiverClass = current != null ? Il2.ClassName(current) : null;
+                if (receiverClass != ReceiverClass)
+                    Plugin.Log.LogInfo("Game input now goes to " + (receiverClass ?? "nothing") + ".");
+                ReceiverClass = receiverClass;
+
                 if (!Plugin.Enabled.Value || VrOptions.IsOpen || !OpenXr.OpenXrControllers.IsAttached
                     || !OpenXr.OpenXrControllers.TryRead(out OpenXr.ControllerHand left, out OpenXr.ControllerHand right))
                 {
@@ -68,7 +79,7 @@ namespace DereliktVR
                     return;
                 }
 
-                // Default: off-hand stick moves, gun-hand stick turns. RightStickMove (F9)
+                // Default: off-hand stick moves, gun-hand stick turns. RightStickMove (swap thumbsticks)
                 // swaps the sticks; movement follows the head either way.
                 bool swap = Plugin.SwapHands.Value;
                 OpenXr.ControllerHand offHand = swap ? right : left;
@@ -84,9 +95,16 @@ namespace DereliktVR
                     Inject(__instance, climb);
                 else
                     Move(__instance, move.Stick);
-                Turn(turn.Stick.x);
+                if (!StereoRig.ScreenMode)
+                {
+                    Turn(turn.Stick.x);
+                    if (Mathf.Abs(turn.Stick.x) > 0.5f)
+                        Tutorial.Performed(Gameplay.InputActionType.Look);
+                }
                 // On the floating screen A and B navigate menus (MenuPointer) instead.
                 bool menu = StereoRig.ScreenMode;
+                if (menu)
+                    _jumpUsed = true;   // A pressed as a screen came up is not a jump
                 Buttons(__instance, !menu && (left.UseHeld || right.UseHeld), !menu && (left.CrouchHeld || right.CrouchHeld));
                 JumpAndSprint(__instance, !menu && (left.JumpHeld || right.JumpHeld), !menu && (left.SprintHeld || right.SprintHeld), move.Stick);
             }
@@ -113,6 +131,12 @@ namespace DereliktVR
             Vector3 direction = Quaternion.Euler(0f, HeadPosePatch.HeadYaw, 0f) * new Vector3(stick.x, 0f, stick.y);
             _movementField.SetValue(input, Vector2.ClampMagnitude(new Vector2(direction.x, direction.z), 1f));
             _injecting = true;
+            if (stick.magnitude > 0.5f)
+            {
+                Tutorial.Performed(Mathf.Abs(stick.y) >= Mathf.Abs(stick.x)
+                    ? (stick.y > 0f ? Gameplay.InputActionType.Forward : Gameplay.InputActionType.Backward)
+                    : (stick.x > 0f ? Gameplay.InputActionType.Right : Gameplay.InputActionType.Left));
+            }
             if (!_loggedMove)
             {
                 _loggedMove = true;
@@ -157,14 +181,33 @@ namespace DereliktVR
             _crouchHeld = crouch;
         }
 
-        // Jump is a press. Sprint latches on a stick click, like a gamepad: it stays on while
-        // the movement stick is pushed and ends when the stick returns to centre, or on a
-        // second click.
+        // Jump is a tap of A: it jumps when let go. Held, A opens the inventory instead (the
+        // game's Tab), with no jump. Sprint latches on a stick click, like a gamepad: it stays
+        // on while the movement stick is pushed and ends when the stick returns to centre, or
+        // on a second click.
+        const float InventoryHold = 0.4f;
+        static float _jumpPressedAt;
+        static bool _jumpUsed;
+
         static void JumpAndSprint(object input, bool jump, bool sprintClick, Vector2 moveStick)
         {
             object receiver = _receiverField != null ? _receiverField.GetValue(input) : null;
             if (jump && !_jumpHeld)
+            {
+                _jumpPressedAt = Time.unscaledTime;
+                _jumpUsed = false;
+            }
+            else if (jump && !_jumpUsed && Time.unscaledTime - _jumpPressedAt >= InventoryHold)
+            {
+                _jumpUsed = true;
+                MenuPointer.TapKey(UnityEngine.InputSystem.Key.Tab);
+                MenuPointer.BlockConfirmUntilReleased();
+            }
+            else if (!jump && _jumpHeld && !_jumpUsed)
+            {
                 Invoke(receiver, ref _onJump, "OnJump");
+            }
+
             _jumpHeld = jump;
 
             bool sprint = _sprinting;
@@ -189,6 +232,12 @@ namespace DereliktVR
             if (method == null)
                 method = AccessTools.Method(_receiverField.FieldType, name) ?? AccessTools.Method(receiver.GetType(), name);
             method?.Invoke(receiver, null);
+            if (method != null)
+                Tutorial.Performed(name == "OnSprintOn" ? Gameplay.InputActionType.Sprint
+                    : name == "OnJump" ? Gameplay.InputActionType.Jump
+                    : name == "OnCrouch" ? Gameplay.InputActionType.Crouch
+                    : name == "OnAction" ? Gameplay.InputActionType.Action
+                    : (Gameplay.InputActionType)(-1));
         }
 
         // Only clears the vector the stick itself wrote, so keyboard and gamepad still work.

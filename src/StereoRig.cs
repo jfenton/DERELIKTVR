@@ -101,6 +101,10 @@ namespace DereliktVR
         static Camera _playerCamera;
         static Camera _weaponCamera;
         static Type _weaponsType;
+
+        // The game's own flat cameras, which draw the desktop window.
+        internal static Camera PlayerCamera => _playerCamera;
+        internal static Camera WeaponCamera => _weaponCamera;
         static MemberRef _weaponField;
 
         public static void Apply(Harmony harmony)
@@ -155,10 +159,7 @@ namespace DereliktVR
             _rightFlipped = null;
             if (_screenTarget != null)
                 UnityEngine.Object.Destroy(_screenTarget);
-            if (_screenFlipped != null)
-                UnityEngine.Object.Destroy(_screenFlipped);
             _screenTarget = null;
-            _screenFlipped = null;
         }
 
         static int _ensuredFrame = -1;
@@ -250,6 +251,8 @@ namespace DereliktVR
                 }
 
                 EnsureStereo(camera);
+                if (camera != null && !_eyes.Contains(camera.GetInstanceID()))
+                    Spectator.BeginCamera(camera);
                 if (camera == null || !_eyes.Contains(camera.GetInstanceID()))
                     return;
 
@@ -375,6 +378,7 @@ namespace DereliktVR
         {
             if (camera != null && VrHud.Active && camera == LastFlatCamera())
                 RenderHud(context, camera);
+            Spectator.EndCamera(camera);
             if (camera == null || !_eyes.Contains(camera.GetInstanceID()) || camera != LastEyeCamera())
                 return;
 
@@ -433,7 +437,6 @@ namespace DereliktVR
         // ---- Virtual screen -------------------------------------------------------------
         const int ScreenEventId = 100;
         static RenderTexture _screenTarget;
-        static RenderTexture _screenFlipped;
         static volatile IntPtr _screenNative;
         static IntPtr _screenShared;
         static IntPtr _screenMutex;
@@ -454,12 +457,6 @@ namespace DereliktVR
             _screenTarget = EnsureScreenTarget(_screenTarget, "Screen");
             ScreenCapture.CaptureScreenshotIntoRenderTexture(_screenTarget);
             RenderTexture shown = _screenTarget;
-            if (Plugin.FlipScreen.Value)
-            {
-                _screenFlipped = EnsureScreenTarget(_screenFlipped, "Screen Flipped");
-                Graphics.Blit(_screenTarget, _screenFlipped, new Vector2(1f, -1f), new Vector2(0f, 1f));
-                shown = _screenFlipped;
-            }
 
             _screenNative = shown.GetNativeTexturePtr();
             GL.IssuePluginEvent(_renderEventPtr, ScreenEventId);
@@ -496,11 +493,8 @@ namespace DereliktVR
                 // Rendered textures are bottom-row-first, the swapchain top-row-first.
                 RenderTexture shown = _hudTarget;
                 var end = new CommandBuffer { name = "DereliktVR HUD copy" };
-                if (!Plugin.HudFlip.Value)
-                {
-                    end.Blit(_hudTarget, _hudFlipped, new Vector2(1f, -1f), new Vector2(0f, 1f));
-                    shown = _hudFlipped;
-                }
+                end.Blit(_hudTarget, _hudFlipped, new Vector2(1f, -1f), new Vector2(0f, 1f));
+                shown = _hudFlipped;
 
                 _screenNative = shown.GetNativeTexturePtr();
                 end.IssuePluginEvent(_renderEventPtr, ScreenEventId);

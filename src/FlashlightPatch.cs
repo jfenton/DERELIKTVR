@@ -51,6 +51,8 @@ namespace DereliktVR
         }
 
         // Off-hand trigger in gameplay.
+        // Sends the game's own flashlight-button message, which is what its flashlight key ends
+        // in. (Pressing F through the Input System was tried: the game ignored it.)
         public static void Toggle()
         {
             try
@@ -74,7 +76,7 @@ namespace DereliktVR
             {
                 if (_cameraField == null)
                     return;
-                _poseValid = Plugin.FlashlightInHand.Value && TryOffHandPose(out _position, out _rotation);
+                _poseValid = TryOffHandPose(out _position, out _rotation);
                 if (!_poseValid)
                 {
                     Restore(__instance);

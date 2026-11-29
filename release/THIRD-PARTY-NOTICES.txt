@@ -1,4 +1,4 @@
-DERELIKT VR includes the following third-party software, redistributed unmodified.
+DERELIKT VR (Unofficial) includes the following third-party software, redistributed unmodified.
 
 BepInEx 6.0.0-be.793 (IL2CPP, win-x64), build dbc82f05
   https://github.com/BepInEx/BepInEx

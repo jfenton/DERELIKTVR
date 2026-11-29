@@ -83,7 +83,7 @@ namespace DereliktVR.OpenXr
         {
             ControllerHand left;
             ControllerHand right;
-            if (!Plugin.LaserPointer.Value || !_screenPlaced || _screenEye == null || !OpenXrControllers.TryRead(out left, out right))
+            if (!_screenPlaced || _screenEye == null || !OpenXrControllers.TryRead(out left, out right))
             {
                 ClearPointers();
                 return;

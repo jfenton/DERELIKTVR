@@ -296,7 +296,7 @@ namespace DereliktVR
                 lock (Gate)
                 {
                     _pendingCharacter = null;
-                    if (_movePatched && Plugin.ApplyPosition.Value && Plugin.RoomScale.Value && character != null && character.enabled && BodyFollowsHead(__instance))
+                    if (_movePatched && character != null && character.enabled && BodyFollowsHead(__instance))
                     {
                         Vector3 step = new Vector3(deltaPosition.x - _consumed.x, 0f, deltaPosition.z - _consumed.z);
                         if (step.sqrMagnitude > 1e-8f)
@@ -309,7 +309,7 @@ namespace DereliktVR
                 }
 
                 Vector3 remaining = deltaPosition - new Vector3(_consumed.x, 0f, _consumed.z);
-                Vector3 offset = Plugin.ApplyPosition.Value ? remaining * scale : Vector3.zero;
+                Vector3 offset = remaining * scale;
 
                 // Height: lower (or raise) the eye's height above the feet by HeightScale.
                 Vector3 heightAdjust = Vector3.zero;

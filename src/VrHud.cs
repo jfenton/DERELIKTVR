@@ -237,7 +237,7 @@ namespace DereliktVR
         {
             try
             {
-                if (!visible || _canvas == null || !Plugin.Reticle.Value || _head == null || _hud == null)
+                if (!visible || _canvas == null || _head == null || _hud == null)
                 {
                     ShowReticle(false);
                     return;
@@ -291,7 +291,7 @@ namespace DereliktVR
                 float range = Mathf.Max(0.1f, view.magnitude);
                 Transform reticle = _reticleRoot.transform;
                 reticle.SetPositionAndRotation(point, Quaternion.LookRotation(view, _head.up));
-                float scale = range * ReticleUnit * Mathf.Max(0.1f, Plugin.ReticleScale.Value);
+                float scale = range * ReticleUnit;
                 reticle.localScale = new Vector3(scale, scale, scale);
                 ShowReticle(true);
                 if (!_loggedReticle)
@@ -335,6 +335,8 @@ namespace DereliktVR
                     continue;
                 Transform transform = component.transform;
                 if (_reticleRoot != null && transform.IsChildOf(_reticleRoot.transform))
+                    continue;
+                if (_markerRoot != null && transform.IsChildOf(_markerRoot.transform))
                     continue;
                 bool known = false;
                 for (int j = 0; j < _hiddenCrossHairs.Count && !known; j++)
@@ -394,6 +396,93 @@ namespace DereliktVR
             image.color = new Color(1f, 1f, 1f, 0.85f);
             image.raycastTarget = false;
             image.rectTransform.sizeDelta = new Vector2(8f, 8f);
+        }
+
+        // The gravity glove's target: the game's interact crosshair (what it shows over usable
+        // things) placed over the magazine the off hand points at.
+        static GameObject _markerRoot;
+        static GameObject _markerClone;
+
+        public static void SetGravityMarker(bool visible, Vector3 point, float size)
+        {
+            try
+            {
+                if (!visible || _head == null || _hud == null || _interactCrossHairField == null)
+                {
+                    HideMarker();
+                    return;
+                }
+
+                Component interact = _interactCrossHairField.GetValue(Il2.As(_hud, _hudType)) as Component;
+                if (interact == null)
+                {
+                    HideMarker();
+                    return;
+                }
+
+                if (_markerRoot == null)
+                {
+                    _markerRoot = new GameObject("DereliktVR GravityMarker");
+                    UnityEngine.Object.DontDestroyOnLoad(_markerRoot);
+                    Canvas canvas = _markerRoot.AddComponent<Canvas>();
+                    canvas.renderMode = RenderMode.WorldSpace;
+                    canvas.sortingOrder = 1001;
+                    RectTransform rect = _markerRoot.GetComponent<RectTransform>();
+                    if (rect != null)
+                        rect.sizeDelta = new Vector2(100f, 100f);
+                    _markerRoot.layer = ReticleLayer;
+                }
+
+                if (_markerClone == null)
+                {
+                    _markerClone = UnityEngine.Object.Instantiate(interact.gameObject, _markerRoot.transform, false);
+                    _markerClone.name = "InteractCrosshair";
+                    SetLayer(_markerClone.transform, ReticleLayer);
+                    Vector3 originalScale = Vector3.one;
+                    for (int i = 0; i < _hiddenCrossHairs.Count; i++)
+                    {
+                        if (_hiddenCrossHairs[i].Key == interact.transform)
+                            originalScale = _hiddenCrossHairs[i].Value;
+                    }
+
+                    RectTransform cloneRect = _markerClone.GetComponent<RectTransform>();
+                    if (cloneRect != null)
+                    {
+                        cloneRect.anchorMin = new Vector2(0.5f, 0.5f);
+                        cloneRect.anchorMax = new Vector2(0.5f, 0.5f);
+                        cloneRect.anchoredPosition = Vector2.zero;
+                    }
+
+                    _markerClone.transform.localPosition = Vector3.zero;
+                    _markerClone.transform.localRotation = Quaternion.identity;
+                    _markerClone.transform.localScale = originalScale == Vector3.zero ? Vector3.one : originalScale;
+                }
+
+                if (!_markerClone.activeSelf)
+                    _markerClone.SetActive(true);
+
+                // Just in front of the magazine, facing the eyes, the same apparent size at any
+                // distance.
+                Vector3 view = point - _head.position;
+                float range = Mathf.Max(0.1f, view.magnitude);
+                Vector3 at = point - view / range * Mathf.Min(0.06f, range * 0.5f);
+                _markerRoot.transform.SetPositionAndRotation(at, Quaternion.LookRotation(view, _head.up));
+                float scale = range * ReticleUnit * size;
+                _markerRoot.transform.localScale = new Vector3(scale, scale, scale);
+                if (!_markerRoot.activeSelf)
+                    _markerRoot.SetActive(true);
+            }
+            catch (Exception ex)
+            {
+                HideMarker();
+                Fail("Gravity marker failed: " + ex.Message);
+            }
+        }
+
+        static void HideMarker()
+        {
+            if (_markerRoot != null && _markerRoot.activeSelf)
+                _markerRoot.SetActive(false);
         }
 
         static bool IsInteractCrossHair(Component source)

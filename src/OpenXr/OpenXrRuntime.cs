@@ -65,6 +65,25 @@ namespace DereliktVR.OpenXr
 
         public static bool IsRunning => _running != 0;
 
+        // True once the OpenXR thread has exited (no runtime, no headset, a failure, or Stop).
+        // False while it is still starting, e.g. while SteamVR is launching.
+        static volatile bool _stopped;
+        public static bool HasStopped => _stopped;
+
+        // True once the runtime has reported a headset (xrGetSystem succeeded).
+        static volatile bool _headsetFound;
+        public static bool HeadsetFound => _headsetFound;
+
+        // Set once the first frame has gone to the headset, or the thread has given up.
+        static readonly ManualResetEventSlim _ready = new ManualResetEventSlim(false);
+
+        // Blocks the caller until the headset shows a frame (or OpenXR failed), at most
+        // `timeout`. Returns true when it is ready.
+        public static bool WaitUntilReady(TimeSpan timeout)
+        {
+            return _ready.Wait(timeout) && IsRunning;
+        }
+
         public static string LastError { get; private set; } = string.Empty;
 
         public struct StereoEye
@@ -201,6 +220,7 @@ namespace DereliktVR.OpenXr
                 _stop = false;
                 LastError = string.Empty;
                 _pose = new Snapshot();
+                _ready.Reset();
                 _thread = new Thread(() => ThreadMain(loaderDllPath))
                 {
                     IsBackground = true,
@@ -260,10 +280,12 @@ namespace DereliktVR.OpenXr
 
                 Interlocked.Exchange(ref _running, 1);
                 _log("OpenXR instance created.");
+                LogRuntime(instance);
                 OpenXrControllers.Create(instance, _log);
 
                 if (!GetHeadset(instance, out ulong systemId))
                     return;
+                _headsetFound = true;
 
                 if (!CreateDevice(instance, systemId, out device, out context))
                     return;
@@ -271,6 +293,7 @@ namespace DereliktVR.OpenXr
                 if (!CreateSession(instance, systemId, device, out session))
                     return;
 
+                SetColorSpace(instance, session);
                 OpenXrControllers.Attach(session, _log);
                 localSpace = CreateSpace(session, OpenXrBindings.XrReferenceSpaceType.Local, "local");
                 viewSpace = CreateSpace(session, OpenXrBindings.XrReferenceSpaceType.View, "view");
@@ -296,6 +319,8 @@ namespace DereliktVR.OpenXr
                     {
                         MaybeRecreateSwapchains(instance, session, systemId, device, ref eyes);
                         Frame(session, device, context, localSpace, viewSpace, eyes);
+                        if (!_ready.IsSet)
+                            _ready.Set();
                     }
                     else if (_stop)
                         break;
@@ -309,7 +334,10 @@ namespace DereliktVR.OpenXr
             }
             finally
             {
+                // Before _ready, so a caller woken by it sees the thread as stopped.
                 Interlocked.Exchange(ref _running, 0);
+                _stopped = true;
+                _ready.Set();
                 _pose = new Snapshot();
                 OpenXrControllers.ClearPublished();
                 DestroyEyes(eyes);
@@ -516,7 +544,7 @@ namespace DereliktVR.OpenXr
             if (!_screenPlaced)
                 _screenPlaced = PlaceScreen();
 
-            bool beams = layer && _screenPlaced && Plugin.LaserPointer.Value && EnsureBeam(session, device, context);
+            bool beams = layer && _screenPlaced && EnsureBeam(session, device, context);
             UpdatePointers();
             int ended = SubmitScreen(session, state, localSpace, layer && _screenPlaced, beams);
             if (ended == OpenXrBindings.XR_SUCCESS && layer && _screenPlaced && !_loggedScreen)
@@ -1418,16 +1446,94 @@ namespace DereliktVR.OpenXr
             }
         }
 
+        // Colour space. The game draws plain sRGB (Rec.709) colours. SteamVR shows them as
+        // they are; Meta's runtime (Link, and Virtual Desktop's, which follows it) assumes an
+        // app that says nothing was made for the Rift CV1 and converts its colours for the
+        // Quest's panel, which made the picture brighter and its colours off. XR_FB_color_space
+        // says Rec.709. [Graphics] ColorSpace picks another, or none.
+        const string XR_FB_COLOR_SPACE_EXTENSION_NAME = "XR_FB_color_space";
+        static bool _colorSpaceExtension;
+        public static int ColorSpaceSetting = 2; // XR_COLOR_SPACE_REC709_FB; 0 leaves the runtime's own
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        delegate int SetColorSpaceDelegate(ulong session, int colorSpace);
+
+        static void SetColorSpace(ulong instance, ulong session)
+        {
+            if (!_colorSpaceExtension)
+            {
+                _log("This OpenXR runtime has no colour space setting (XR_FB_color_space); colours go out as drawn.");
+                return;
+            }
+            if (ColorSpaceSetting <= 0)
+            {
+                _log("Colour space left to the runtime.");
+                return;
+            }
+            try
+            {
+                int result = OpenXrBindings.xrGetInstanceProcAddr(instance, "xrSetColorSpaceFB", out IntPtr function);
+                if (result != OpenXrBindings.XR_SUCCESS || function == IntPtr.Zero)
+                {
+                    _log("xrSetColorSpaceFB is not available (" + result + ").");
+                    return;
+                }
+                var set = Marshal.GetDelegateForFunctionPointer<SetColorSpaceDelegate>(function);
+                result = set(session, ColorSpaceSetting);
+                _log("Colour space set to " + ColorSpaceName(ColorSpaceSetting) + (result == OpenXrBindings.XR_SUCCESS ? "." : " failed (" + result + ")."));
+            }
+            catch (Exception ex)
+            {
+                _log("Setting the colour space failed: " + ex.Message);
+            }
+        }
+
+        static string ColorSpaceName(int space)
+        {
+            switch (space)
+            {
+                case 1: return "Rec.2020";
+                case 2: return "Rec.709";
+                case 3: return "Rift CV1";
+                case 4: return "Rift S";
+                case 5: return "Quest";
+                case 6: return "P3";
+                case 7: return "Adobe RGB";
+                default: return space.ToString();
+            }
+        }
+
+        static void LogRuntime(ulong instance)
+        {
+            try
+            {
+                var properties = new OpenXrBindings.XrInstanceProperties { Type = OpenXrBindings.XrStructureType.InstanceProperties };
+                if (OpenXrBindings.xrGetInstanceProperties(instance, ref properties) == OpenXrBindings.XR_SUCCESS)
+                {
+                    ulong v = properties.RuntimeVersion;
+                    _log("OpenXR runtime: " + properties.RuntimeName + " " + ((v >> 48) & 0xffff) + "." + ((v >> 32) & 0xffff) + "." + (v & 0xffffffff)
+                        + (_colorSpaceExtension ? ", with colour space control." : "."));
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+
         static bool CreateInstance(out ulong instance)
         {
             instance = 0;
             IntPtr name = IntPtr.Zero;
             IntPtr names = IntPtr.Zero;
+            IntPtr colorName = IntPtr.Zero;
             try
             {
                 name = Marshal.StringToHGlobalAnsi(OpenXrBindings.XR_KHR_D3D11_ENABLE_EXTENSION_NAME);
-                names = Marshal.AllocHGlobal(IntPtr.Size);
+                colorName = Marshal.StringToHGlobalAnsi(XR_FB_COLOR_SPACE_EXTENSION_NAME);
+                names = Marshal.AllocHGlobal(IntPtr.Size * 2);
                 Marshal.WriteIntPtr(names, name);
+                Marshal.WriteIntPtr(names, IntPtr.Size, colorName);
+                uint extensionCount = 2;
 
                 // 1.1.0 first. A current SteamVR/Meta runtime can reject a 1.0 request,
                 // and a 1.0 runtime rejects 1.1, so both are attempted.
@@ -1451,11 +1557,19 @@ namespace DereliktVR.OpenXr
                             EngineVersion = 1,
                             ApiVersion = version
                         },
-                        EnabledExtensionCount = 1,
+                        EnabledExtensionCount = extensionCount,
                         EnabledExtensionNames = names
                     };
 
                     result = OpenXrBindings.xrCreateInstance(ref createInfo, out instance);
+                    if (result == -9 && extensionCount == 2)
+                    {
+                        // XR_ERROR_EXTENSION_NOT_PRESENT: this runtime has no colour space control.
+                        extensionCount = 1;
+                        createInfo.EnabledExtensionCount = 1;
+                        result = OpenXrBindings.xrCreateInstance(ref createInfo, out instance);
+                    }
+                    _colorSpaceExtension = result == OpenXrBindings.XR_SUCCESS && extensionCount == 2;
                     if (result == OpenXrBindings.XR_SUCCESS)
                     {
                         _log("OpenXR API version " + ((version >> 48) & 0xffff) + "." + ((version >> 32) & 0xffff) + " accepted.");
@@ -1483,6 +1597,8 @@ namespace DereliktVR.OpenXr
                     Marshal.FreeHGlobal(names);
                 if (name != IntPtr.Zero)
                     Marshal.FreeHGlobal(name);
+                if (colorName != IntPtr.Zero)
+                    Marshal.FreeHGlobal(colorName);
             }
         }
 
@@ -1783,6 +1899,17 @@ namespace DereliktVR.OpenXr
             for (int i = 0; i < formats.Length; i++)
             {
                 if (force != 0 && formats[i] == force)
+                    return formats[i];
+            }
+
+            // The game draws in gamma space: its pixels are already sRGB-encoded, so the
+            // swapchain must be an sRGB one for the runtime to read them as such. SteamVR only
+            // offers sRGB first; Meta's runtime (Link) and Virtual Desktop's also offer plain
+            // UNORM, which was picked there, and read as linear the picture came out bright and
+            // washed out.
+            for (int i = 0; i < formats.Length; i++)
+            {
+                if (formats[i] == OpenXrBindings.DXGI_FORMAT_R8G8B8A8_UNORM_SRGB)
                     return formats[i];
             }
 

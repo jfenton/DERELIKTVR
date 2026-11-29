@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
@@ -9,12 +10,6 @@ namespace DereliktVR
     // menus use the Input System UI module, so a queued Mouse state hovers and clicks them
     // like the real mouse, and InputFeature switches to its keyboard/mouse mode as it would
     // for a real mouse. The yellow beam ending on the screen shows where it points.
-    enum MenuTriggerAction
-    {
-        Enter,
-        Click
-    }
-
     static class MenuPointer
     {
         static readonly bool[] _wasHeld = new bool[2];
@@ -37,8 +32,31 @@ namespace DereliktVR
 
         static Press _press;
 
+        // Gameplay shortcuts sent as the game's own keys (its Player map): Escape pauses, Tab
+        // opens the inventory. Held for a moment so the game sees a press and a release.
+        public static void TapKey(Key key)
+        {
+            _tapKey = key;
+            _tapUntil = Time.unscaledTime + 0.1f;
+        }
+
+        // A held to open the inventory must not also confirm the first item there: A does
+        // not confirm on the floating screen until it has been let go.
+        public static void BlockConfirmUntilReleased()
+        {
+            _confirmBlocked = true;
+        }
+
+        static Key _tapKey = Key.None;
+        static float _tapUntil;
+        static bool _confirmBlocked;
+
         public static void Tick()
         {
+            if (_confirmBlocked && !(OpenXr.OpenXrControllers.TryRead(out OpenXr.ControllerHand rawLeft, out OpenXr.ControllerHand rawRight)
+                && (rawLeft.JumpHeld || rawRight.JumpHeld)))
+                _confirmBlocked = false;
+
             OpenXr.ControllerHand left = default;
             OpenXr.ControllerHand right = default;
             bool screen = StereoRig.ScreenMode && OpenXr.OpenXrRuntime.IsRunning
@@ -53,12 +71,13 @@ namespace DereliktVR
             // that ignore the mouse (the first-run language choice) and as a plain
             // controller alternative to the laser.
             Navigate(screen, left, right);
-            if (!screen || !Plugin.LaserPointer.Value)
+            if (!screen)
             {
                 Release();
                 SetKeys(false, false);
                 _press = Press.None;
                 _hasCursor = false;
+                _cursorKnown = false;
                 _wasHeld[0] = false;
                 _wasHeld[1] = false;
                 return;
@@ -91,12 +110,21 @@ namespace DereliktVR
                 _hasCursor = false;
             }
 
+            // The real mouse takes over for a few seconds after it moves or clicks over the
+            // game window, so it does not fight the laser for the cursor.
+            if (MouseTakeover(leftPulled || rightPulled))
+            {
+                Release();
+                SetKeys(false, false);
+                _press = Press.None;
+                return;
+            }
+
             bool held = leftHeld || rightHeld;
-            bool clicksOnly = Plugin.MenuTrigger.Value == MenuTriggerAction.Click;
             if (!held)
                 _press = Press.None;
             else if (_press == Press.None && (leftPulled || rightPulled))
-                _press = onScreen || clicksOnly ? Press.Pointing : Press.Keys;
+                _press = onScreen ? Press.Pointing : Press.Keys;
 
             // Pointing at the screen, the trigger clicks where it points (some screens, like
             // the memory card choice, only take a click) and also presses E, which loading
@@ -104,7 +132,7 @@ namespace DereliktVR
             switch (_press)
             {
                 case Press.Pointing:
-                    SetKeys(false, !clicksOnly);
+                    SetKeys(false, true);
                     Send(_hasCursor ? _position : _lastSent, true);
                     break;
                 case Press.Keys:
@@ -121,6 +149,88 @@ namespace DereliktVR
                     break;
             }
         }
+
+        const float MouseExclusiveSeconds = 3f;
+        const float LaserResumePixels = 40f;
+        static bool _mouseOwns;
+        static float _mouseUntil;
+        static Vector2 _laserAnchor;
+        static bool _cursorKnown;
+        static Point _lastCursor;
+        static readonly uint _pid = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+
+        // True while the real mouse has the cursor. It keeps it for MouseExclusiveSeconds after
+        // its last movement or click; after that a trigger pull or a clear laser movement hands
+        // the cursor back (a trigger pull does so at once).
+        static bool MouseTakeover(bool triggerPulled)
+        {
+            float now = Time.unscaledTime;
+            if (RealMouseUsed())
+            {
+                if (!_mouseOwns)
+                    Plugin.Log.LogInfo("Mouse in use: the laser pointer pauses.");
+                _mouseOwns = true;
+                _mouseUntil = now + MouseExclusiveSeconds;
+                _laserAnchor = _position;
+                return true;
+            }
+            if (!_mouseOwns)
+                return false;
+            bool laserMoved = _hasCursor && now >= _mouseUntil
+                && (_position - _laserAnchor).magnitude > LaserResumePixels;
+            if (triggerPulled || laserMoved)
+            {
+                _mouseOwns = false;
+                _sentAny = false;
+                Plugin.Log.LogInfo("Laser pointer back in control.");
+                return false;
+            }
+            return true;
+        }
+
+        static bool RealMouseUsed()
+        {
+            try
+            {
+                if (!GetCursorPos(out Point p))
+                    return false;
+                bool moved = _cursorKnown && (p.X != _lastCursor.X || p.Y != _lastCursor.Y);
+                _lastCursor = p;
+                _cursorKnown = true;
+                bool button = (GetAsyncKeyState(0x01) & 0x8000) != 0 || (GetAsyncKeyState(0x02) & 0x8000) != 0
+                    || (GetAsyncKeyState(0x04) & 0x8000) != 0;
+                if (!moved && !button)
+                    return false;
+                IntPtr window = WindowFromPoint(p);
+                if (window == IntPtr.Zero)
+                    return false;
+                GetWindowThreadProcessId(window, out uint pid);
+                return pid == _pid;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct Point
+        {
+            public int X;
+            public int Y;
+        }
+
+        [DllImport("user32.dll")]
+        static extern bool GetCursorPos(out Point point);
+
+        [DllImport("user32.dll")]
+        static extern short GetAsyncKeyState(int key);
+
+        [DllImport("user32.dll")]
+        static extern IntPtr WindowFromPoint(Point point);
+
+        [DllImport("user32.dll")]
+        static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
 
         static bool _triggerEnter;
         static bool _triggerE;
@@ -148,7 +258,7 @@ namespace DereliktVR
 
             bool swap = Plugin.SwapHands.Value;
             OpenXr.ControllerHand face = swap ? left : right;
-            _buttonEnter = screen && face.JumpHeld;
+            _buttonEnter = screen && face.JumpHeld && !_confirmBlocked;
             _buttonE = _buttonEnter;
             _buttonEscape = screen && face.UseHeld;
             FlushKeys();
@@ -172,6 +282,18 @@ namespace DereliktVR
                 keys.Add(Key.Escape);
             if (_stickKey != Key.None)
                 keys.Add(_stickKey);
+            if (_tapKey != Key.None)
+            {
+                if (Time.unscaledTime < _tapUntil)
+                {
+                    if (!keys.Contains(_tapKey))
+                        keys.Add(_tapKey);
+                }
+                else
+                {
+                    _tapKey = Key.None;
+                }
+            }
             string signature = string.Join(",", keys);
             if (signature == _sentKeys)
                 return;
@@ -180,6 +302,8 @@ namespace DereliktVR
                 return;
             AllowBackgroundInput();
             InputSystem.QueueStateEvent(keyboard, new KeyboardState(keys.ToArray()));
+            if (_tapKey != Key.None && keys.Contains(_tapKey))
+                Plugin.Log.LogInfo("Sent the game key " + _tapKey + ".");
             _sentKeys = signature;
         }
 

@@ -21,6 +21,7 @@ namespace DereliktVR.OpenXr
         public bool AimPressed;
         public bool AimReleased;
         public bool ReloadPressed;
+        public bool ReloadHeld;
         public bool WeaponPressed;
         public bool WeaponHeld;
         public bool StickNext;
@@ -399,6 +400,18 @@ namespace DereliktVR.OpenXr
         static ControllerHand ReadHand(ulong session, long displayTime, ulong localSpace, ulong handPath, ulong gripSpace, ulong aimSpace, Tracker tracker)
         {
             var hand = new ControllerHand();
+
+            // Left-handed: the face buttons and stick clicks mirror with the hands. Each
+            // controller reads its partner's actions (X <-> A, Y <-> B, stick clicks), so
+            // reload and weapon switching move to the right (support) hand and jump, use and
+            // crouch to the left (gun) hand.
+            bool mirror = Plugin.SwapHands != null && Plugin.SwapHands.Value;
+            ulong reloadAction = mirror ? _jump : _reload;
+            ulong weaponAction = mirror ? _use : _weapon;
+            ulong useAction = mirror ? _weapon : _use;
+            ulong jumpAction = mirror ? _reload : _jump;
+            ulong crouchAction = mirror ? _sprint : _crouch;
+            ulong sprintAction = mirror ? _crouch : _sprint;
             bool triggerActive;
             float trigger = ReadFloat(session, _trigger, handPath, out triggerActive);
             bool clickActive;
@@ -425,12 +438,13 @@ namespace DereliktVR.OpenXr
             }
 
             bool reloadActive;
-            bool reload = ReadBool(session, _reload, handPath, out reloadActive);
+            bool reload = ReadBool(session, reloadAction, handPath, out reloadActive);
             if (reloadActive)
                 Rising(ref tracker.ReloadHeld, reload, ref hand.ReloadPressed);
+            hand.ReloadHeld = reloadActive && tracker.ReloadHeld;
 
             bool weaponActive;
-            bool weapon = ReadBool(session, _weapon, handPath, out weaponActive);
+            bool weapon = ReadBool(session, weaponAction, handPath, out weaponActive);
             if (weaponActive)
                 Rising(ref tracker.WeaponHeld, weapon, ref hand.WeaponPressed);
             hand.WeaponHeld = weaponActive && tracker.WeaponHeld;
@@ -438,13 +452,13 @@ namespace DereliktVR.OpenXr
             // Held levels, not edges: Locomotion edge-detects these on the Unity side, so
             // they do not depend on ConsumeEdges running after the weapon code.
             bool useActive;
-            hand.UseHeld = ReadBool(session, _use, handPath, out useActive) && useActive;
+            hand.UseHeld = ReadBool(session, useAction, handPath, out useActive) && useActive;
             bool crouchActive;
-            hand.CrouchHeld = ReadBool(session, _crouch, handPath, out crouchActive) && crouchActive;
+            hand.CrouchHeld = ReadBool(session, crouchAction, handPath, out crouchActive) && crouchActive;
             bool jumpActive;
-            hand.JumpHeld = ReadBool(session, _jump, handPath, out jumpActive) && jumpActive;
+            hand.JumpHeld = ReadBool(session, jumpAction, handPath, out jumpActive) && jumpActive;
             bool sprintActive;
-            hand.SprintHeld = ReadBool(session, _sprint, handPath, out sprintActive) && sprintActive;
+            hand.SprintHeld = ReadBool(session, sprintAction, handPath, out sprintActive) && sprintActive;
             bool optionsActive;
             hand.OptionsHeld = ReadBool(session, _options, handPath, out optionsActive) && optionsActive;
 

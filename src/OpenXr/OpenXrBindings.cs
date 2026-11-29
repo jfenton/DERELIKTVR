@@ -42,6 +42,7 @@ namespace DereliktVR.OpenXr
         internal const uint D3D11_CREATE_DEVICE_BGRA_SUPPORT = 0x20;
         internal const uint D3D11_SDK_VERSION = 7;
         internal const long DXGI_FORMAT_R8G8B8A8_UNORM = 28;
+        internal const long DXGI_FORMAT_R8G8B8A8_UNORM_SRGB = 29;
 
         internal enum XrStructureType
         {

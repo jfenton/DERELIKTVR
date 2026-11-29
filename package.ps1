@@ -5,7 +5,7 @@
 # Output: dist\DERELIKT-VR-<version>.zip, laid out relative to the game root:
 #   winhttp.dll, doorstop_config.ini, .doorstop_version, dotnet\, BepInEx\core\   (BepInEx 6, unmodified)
 #   BepInEx\patchers\DereliktVR\DereliktVR.InteropFix.dll                           (repairs Il2CppInterop output)
-#   BepInEx\plugins\DereliktVR\DereliktVR.dll, openxr_loader.dll, notices
+#   BepInEx\plugins\DereliktVR\DereliktVR.dll, openxr_loader.dll, notices, guns\ (VR gun models)
 #   DereliktVR-README.txt
 # Nothing generated per machine (interop, unity-libs, cache, config, logs) and no game files.
 
@@ -43,10 +43,20 @@ Copy-Item (Join-Path $root 'release\THIRD-PARTY-NOTICES.txt') $plugin
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $plugin 'LICENSE.txt')
 Get-ChildItem (Join-Path $root 'release\licenses') -File -ErrorAction SilentlyContinue | Copy-Item -Destination $plugin
 Copy-Item (Join-Path $root 'release\README.txt') (Join-Path $stage 'DereliktVR-README.txt')
+# Default VR settings (copied to BepInEx\config on first launch, never over a player's own),
+# and BepInEx's own settings with its console window off.
+Copy-Item (Join-Path $root 'release\derelikt.vr.defaults.cfg') $plugin
+$bepinexConfig = Join-Path $stage 'BepInEx\config'
+New-Item -ItemType Directory -Force $bepinexConfig | Out-Null
+Copy-Item (Join-Path $root 'release\BepInEx.cfg') $bepinexConfig
+# VR gun models (magazine sockets, separate clips), loaded from the plugin's guns folder.
+$guns = Join-Path $plugin 'guns'
+New-Item -ItemType Directory -Force $guns | Out-Null
+Copy-Item (Join-Path $root 'release\guns\*') $guns
 
 # Guard against shipping machine-specific or game files.
 $forbidden = Get-ChildItem $stage -Recurse | Where-Object {
-    $_.FullName -match '\\BepInEx\\(interop|unity-libs|cache|config)\\' -or
+    ($_.FullName -match '\\BepInEx\\(interop|unity-libs|cache|config)\\' -and $_.Name -ne 'BepInEx.cfg') -or
     $_.Name -match '^(LogOutput|ErrorLog)\.log$|\.pdb$|^GameAssembly\.dll$|^global-metadata\.dat$'
 }
 if ($forbidden) { throw "Refusing to package: $($forbidden.FullName -join ', ')" }
