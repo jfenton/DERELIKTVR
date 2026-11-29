@@ -1,0 +1,18 @@
+DERELIKT VR (Unofficial) includes the following third-party software, redistributed unmodified.
+
+BepInEx 6.0.0-be.793 (IL2CPP, win-x64), build dbc82f05
+  https://github.com/BepInEx/BepInEx
+  License: GNU Lesser General Public License v2.1 (LGPL-2.1)
+  Source: https://github.com/BepInEx/BepInEx/tree/dbc82f05b8ea34833de5b6a723eb60dd8398e0b1
+  Bundles further components under their own licenses, including HarmonyX (MIT),
+  Il2CppInterop (LGPL-3.0), Cpp2IL (MIT), MonoMod (MIT), Mono.Cecil (MIT),
+  AsmResolver (MIT), Iced (MIT), Dobby (Apache-2.0), UnityDoorstop (LGPL-2.1)
+  and the .NET 6 runtime (MIT).
+
+OpenXR Loader 1.1.53 (openxr_loader.dll)
+  Copyright (C) 2017-2025 The Khronos Group Inc. and others
+  https://github.com/KhronosGroup/OpenXR-SDK
+  License: Apache License 2.0
+
+DERELIKT is the property of its developers and publisher. This mod contains none of the
+game's files.
