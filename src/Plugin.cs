@@ -13,7 +13,7 @@ namespace DereliktVR
 {
     // BepInEx 6 IL2CPP entry point. Unlike the Mono build's BaseUnityPlugin this is not a
     // MonoBehaviour, so the per-frame work lives in VrBehaviour, an injected Il2Cpp class.
-    [BepInPlugin("derelikt.vr", "DERELIKT VR", "0.3.0")]
+    [BepInPlugin("derelikt.vr", "DERELIKT VR", "1.0.0")]
     public class Plugin : BasePlugin
     {
         internal static ManualLogSource Logger;
