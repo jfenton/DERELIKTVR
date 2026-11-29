@@ -93,7 +93,7 @@ Keyboard:
 SETTINGS
 --------
 Most settings can be changed in game from VR Options, in the game's own Options menu:
-eye height, IPD, weapon size, turning, HUD, gamma, reverb and more. All settings are
+eye height, IPD, weapon size, turning, HUD, reverb and more. All settings are
 also in this file after the first launch:
   BepInEx\config\derelikt.vr.cfg
 Edit it while the game is closed. Useful entries:
@@ -104,7 +104,6 @@ Edit it while the game is closed. Useful entries:
   [Controllers] WeaponSmoothing  smoothing of gun tracking (0 off)
   [HUD] Distance / Width ...... size and distance of the HUD panel
   [Graphics] IpdScale ......... stereo separation (1 = your headset's IPD)
-  [Graphics] Gamma ............ above 1 brightens the darks, below 1 darkens them
   [Controllers] WeaponScale ... size of the guns (default 1.3)
   [Audio] DefaultReverb ....... room reverb (Off turns it off)
   [Locomotion] SnapTurnDegrees  e.g. 30 for snap turning instead of smooth turning

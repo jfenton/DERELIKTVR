@@ -24,10 +24,6 @@ artists behind DERELIKT. The mod contains none of the game's files.
 - The game's PSX rasterization resolution can be raised or lowered live, which matters
   more in a headset than on a monitor.
 - Adjustable stereo separation (IPD scale).
-- Gamma for the 3D world, through the game's own tonemapper.
-- Correct colours on every runtime: the headset images use an sRGB swapchain, and on
-  runtimes that convert colours (Meta Link, Virtual Desktop) the picture is declared as
-  Rec.709, so they match what SteamVR shows.
 
 **Tracking**
 
@@ -88,7 +84,7 @@ artists behind DERELIKT. The mod contains none of the game's files.
 
 - VR Options, a submenu of the game's own Options menu (from the main menu or the pause
   menu), in the game's own style: eye height, IPD, weapon size, grab zones, holster
-  height, turning, HUD, menu screen, render resolution, gamma, reverb and the spectator
+  height, turning, HUD, menu screen, render resolution, reverb and the spectator
   camera. Settings save as you change them.
 - The HUD (health, ammo, prompts) is drawn at full resolution into its own head-locked
   layer, so small text stays sharp. It hides during the game's screen fades.
@@ -218,7 +214,6 @@ closed. Every entry is documented in the file; the useful ones:
 | Screen | Distance / Width | 2.5 / 3 | Floating screen size and distance, metres |
 | Graphics | RasterizationHeight | 1850 | PSX render height; 0 keeps the game's own |
 | Graphics | IpdScale | 1.9 | Stereo separation; 1 is your headset's IPD |
-| Graphics | Gamma | 1 | Above 1 lifts the darks of the 3D world, below 1 lowers them |
 | Graphics | ColorSpace | 2 | Colour space declared to Meta Link / Virtual Desktop; 2 is Rec.709, 0 leaves it to the runtime |
 | Audio | DefaultReverb | Hallway | Room reverb under the game's sounds; Off turns it off |
 | Audio | ExplosionFullVolumeDistance | 8 | Explosions play at full volume within this many metres; 0 keeps the game's |
