@@ -1,0 +1,12 @@
+# Build output
+build/
+dist/
+bin/
+obj/
+**/bin/
+**/obj/
+*.user
+.vs/
+
+# Large third-party archive; see vendor/README.md for where to get it.
+vendor/*.zip

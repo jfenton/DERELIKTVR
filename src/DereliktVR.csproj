@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- BepInEx 6 IL2CPP hosts plugins on its bundled .NET 6 runtime. -->
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>10</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>DereliktVR</AssemblyName>
+    <RootNamespace>DereliktVR</RootNamespace>
+    <Version>1.0.0</Version>
+    <PlatformTarget>x64</PlatformTarget>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <OutputPath>..\build\plugins\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <GameDir>$(MSBuildThisFileDirectory)..\..\</GameDir>
+    <InteropDir>$(GameDir)BepInEx\interop\</InteropDir>
+    <!-- Repaired copies of the interop assemblies Il2CppInterop writes with an unsorted
+         NestedClass table (see patcher/InteropFixPatcher.cs). Compile against the same
+         files the game loads. -->
+    <RepairedDir>$(GameDir)BepInEx\cache\DereliktVR-interop\</RepairedDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="$(GameDir)BepInEx\core\BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(GameDir)BepInEx\core\BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(GameDir)BepInEx\core\BepInEx.Unity.Common.dll" Private="false" />
+    <Reference Include="$(GameDir)BepInEx\core\0Harmony.dll" Private="false" />
+    <Reference Include="$(GameDir)BepInEx\core\Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(GameDir)BepInEx\core\Il2CppInterop.Common.dll" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <RepairedInterop Include="$(RepairedDir)*.dll" />
+    <Interop Include="$(InteropDir)*.dll" Exclude="@(RepairedInterop->'$(InteropDir)%(Filename)%(Extension)')" />
+    <Reference Include="@(Interop);@(RepairedInterop)" Private="false" />
+  </ItemGroup>
+</Project>
